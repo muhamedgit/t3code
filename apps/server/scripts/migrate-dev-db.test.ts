@@ -496,6 +496,41 @@ it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
     }),
   );
 
+  it.effect("moves fork migrations that a source recorded as 119/120 onto the fork ledger", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-fork-" });
+      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-fork-dest-" });
+      const source = yield* createFixtureSource(sourceDir);
+      yield* withDatabase(
+        source,
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DROP TABLE sentinel_sql_migrations`;
+          yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+            (119, 'ScrumBoards'), (120, 'ScrumTicketSprintRepair')`;
+        }),
+      );
+
+      const result = yield* runMigrateDevDb(
+        { baseDir: destDir, source, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      );
+      const ledgers = yield* withDatabase(
+        result.databasePath,
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const upstream = yield* sql<{ id: number }>`
+            SELECT MAX(migration_id) AS id FROM effect_sql_migrations`;
+          const fork = yield* sql<{ migration_id: number }>`
+            SELECT migration_id FROM sentinel_sql_migrations ORDER BY migration_id`;
+          return { upstream: upstream[0]?.id, fork: fork.map((row) => row.migration_id) };
+        }),
+      );
+      assert.deepStrictEqual(ledgers, { upstream: 118, fork: [1, 2] });
+    }),
+  );
+
   it.effect("refuses a source whose V2 migration history clashes with this checkout", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

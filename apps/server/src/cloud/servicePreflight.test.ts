@@ -49,6 +49,40 @@ it.each([3, SERVICE_LAUNCHER_PROTOCOL])(
 );
 
 it.layer(NodeServices.layer)("service preflight database", (it) => {
+  it.effect("is ready for a database that still records fork migrations as 119/120", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const databasePath = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-preflight-fork-" }),
+        "state.sqlite",
+      );
+      const db = new NodeSqlite.DatabaseSync(databasePath);
+      db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
+      const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+      for (const [id, name] of migrationManifest) insert.run(id, name);
+      insert.run(119, "ScrumBoards");
+      insert.run(120, "ScrumTicketSprintRepair");
+      const preflight = () =>
+        runServicePreflight({ databasePath, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL });
+
+      // Startup moves these onto the fork ledger, so they are not a newer build's migrations.
+      expect(preflight().status).toBe("ready");
+      expect(databaseMigrationHead(databasePath)).toBe(BUILD_MIGRATION_HEAD);
+
+      // Upstream's own migration at a legacy id is a newer build's, and still blocks.
+      db.prepare("UPDATE effect_sql_migrations SET name = ? WHERE migration_id = ?").run(
+        "UpstreamMigration",
+        119,
+      );
+      const result = preflight();
+      expect(result.status).toBe("blocked");
+      expect(result.status === "blocked" ? result.reason : "").toContain("119_UpstreamMigration");
+      expect(databaseMigrationHead(databasePath)).toBe(119);
+      db.close();
+    }),
+  );
+
   it.effect("blocks a database that a newer build migrated", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

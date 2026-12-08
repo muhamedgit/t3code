@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 
+import { reconciledForkHistory } from "./ForkMigrations.ts";
 import { migrationManifest } from "./Migrations.ts";
 
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
@@ -39,11 +40,12 @@ export function recordedMigrations(
   }
 }
 
-/** Highest migration the database holds once this build's startup migrations have run. A newer
+/** Highest migration the database holds once this build's startup migrations have run, with legacy
+ * fork rows (upstream 119/120) counted as already moved to the fork ledger. A newer
  * build may have recorded more than this build knows. Undefined when the database is unreadable. */
 export function databaseMigrationHead(databasePath: string): number | undefined {
   const recorded = recordedMigrations(databasePath);
   return recorded === null
     ? undefined
-    : Math.max(BUILD_MIGRATION_HEAD, ...recorded.map(({ id }) => id));
+    : Math.max(BUILD_MIGRATION_HEAD, ...reconciledForkHistory(recorded).map(({ id }) => id));
 }
