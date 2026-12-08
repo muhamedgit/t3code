@@ -87,6 +87,83 @@ describe("parseVerdictBlock", () => {
     expect(parseVerdictBlock(text)).toMatchObject({ verdict: "converged", round: 2, must: [] });
   });
 
+  it("reads `MUST:` followed by `none` on the next line", () => {
+    expect(
+      parseVerdictBlock(block(["VERDICT: converged", "ROUND: 1/3", "MUST:", "none", "NICE: none"])),
+    ).toMatchObject({ verdict: "converged", must: [] });
+  });
+
+  it("reads `-` and `*` bullets as items", () => {
+    expect(
+      parseVerdictBlock(
+        block(["VERDICT: refine", "ROUND: 1/3", "MUST:", "- a.ts — x → y", "NICE:", "* b.ts — z"]),
+      ),
+    ).toMatchObject({ must: ["a.ts — x → y"], nice: ["b.ts — z"] });
+  });
+
+  it("keeps the fence and trailing prose out of the last item", () => {
+    const text = block([
+      "Reviewed.",
+      "",
+      "```",
+      "VERDICT: refine",
+      "ROUND: 2/3",
+      "MUST:",
+      "1. a.ts:1 — wrong → fix",
+      "NICE:",
+      "1. b",
+      "2. c.ts — long",
+      "   wrapped",
+      "```",
+      "Let me know.",
+    ]);
+    expect(parseVerdictBlock(text)).toEqual({
+      verdict: "refine",
+      round: 2,
+      of: 3,
+      must: ["a.ts:1 — wrong → fix"],
+      nice: ["b", "c.ts — long wrapped"],
+    });
+  });
+
+  it("ends the last section at prose that directly follows the block", () => {
+    const text = block([
+      "VERDICT: refine",
+      "ROUND: 1/3",
+      "MUST:",
+      "1. a",
+      "NICE:",
+      "1. b",
+      "Thanks for the quick turnaround.",
+    ]);
+    expect(parseVerdictBlock(text)?.nice).toEqual(["b"]);
+  });
+
+  it("finds the real block when the format template is quoted after it", () => {
+    const text = block([
+      "VERDICT: refine",
+      "ROUND: 1/3",
+      "MUST:",
+      "1. a",
+      "NICE: none",
+      "",
+      "The format is:",
+      "VERDICT: converged | refine",
+      "ROUND: <n>/3",
+      "MUST:",
+      "1. <where> — <problem>",
+    ]);
+    expect(parseVerdictBlock(text)).toMatchObject({ verdict: "refine", must: ["a"], nice: [] });
+  });
+
+  it("returns null for a section with text but no items", () => {
+    expect(
+      parseVerdictBlock(
+        block(["VERDICT: refine", "ROUND: 1/3", "MUST:", "see below", "NICE: none"]),
+      ),
+    ).toBeNull();
+  });
+
   it.each([
     ["no block", "All good, ship it."],
     [

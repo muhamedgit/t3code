@@ -20,20 +20,31 @@ export interface VerdictBlock {
 const VERDICT_LINE = /^\s*VERDICT:(.*)$/i;
 const ROUND_LINE = /^\s*ROUND:\s*(\d+)\s*\/\s*(\d+)\s*$/i;
 const SECTION_LINE = /^\s*(MUST|NICE):(.*)$/i;
-const ITEM_LINE = /^\s*\d+[.)]\s+(.*\S)\s*$/;
+const ITEM_LINE = /^\s*(?:\d+[.)]|[-*])\s+(.*\S)\s*$/;
+const FENCE_LINE = /^\s*```/;
+const INDENTED_LINE = /^\s/;
+
+const isVerdict = (line: string) => {
+  const value = VERDICT_LINE.exec(line)?.[1]?.trim().toLowerCase();
+  return value === "converged" || value === "refine";
+};
 
 /**
  * Reads the last `VERDICT:` block in the format the consensus-loop skill defines. A block that
- * is missing a part, or has an unknown verdict, is null rather than a guess.
+ * is missing a part, or has an unknown verdict, is null rather than a guess. A line that is not an
+ * item, not an indented continuation and not a section header ends the section, as does a code
+ * fence or the next `VERDICT:` line, so prose after the block is never glued onto an item.
  */
 export function parseVerdictBlock(text: string | null): VerdictBlock | null {
   if (text === null) return null;
   const lines = text.split(/\r?\n/);
-  const start = lines.findLastIndex((line) => VERDICT_LINE.test(line));
+  // Quoted templates such as `VERDICT: converged | refine` are skipped, not treated as the block.
+  const start = lines.findLastIndex(isVerdict);
   if (start === -1) return null;
 
-  const verdict = VERDICT_LINE.exec(lines[start]!)![1]!.trim().toLowerCase();
-  if (verdict !== "converged" && verdict !== "refine") return null;
+  const verdict = VERDICT_LINE.exec(lines[start]!)![1]!.trim().toLowerCase() as
+    | "converged"
+    | "refine";
 
   let round: number | null = null;
   let of: number | null = null;
@@ -42,6 +53,7 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
   let sectionHasItem = false;
 
   for (const line of lines.slice(start + 1)) {
+    if (FENCE_LINE.test(line) || VERDICT_LINE.test(line)) break;
     const roundMatch = ROUND_LINE.exec(line);
     if (roundMatch !== null && round === null && current === null) {
       round = Number(roundMatch[1]);
@@ -69,8 +81,15 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
     if (item !== null) {
       current.push(item[1]!);
       sectionHasItem = true;
-    } else if (sectionHasItem) {
+    } else if (sectionHasItem && INDENTED_LINE.test(line)) {
       current[current.length - 1] += ` ${line.trim()}`;
+    } else if (!sectionHasItem && line.trim().toLowerCase() === "none") {
+      current = null;
+    } else if (!sectionHasItem) {
+      // Text under a header that is not an item: unreadable, not "0 items".
+      return null;
+    } else {
+      current = null;
     }
   }
 

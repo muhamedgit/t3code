@@ -24,6 +24,16 @@ import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 
 const NO_SUBAGENTS: ReadonlyArray<OrchestrationV2Subagent> = [];
 
+/** Verdict items can repeat, so the key counts earlier copies of the same text. */
+function withUniqueKeys(items: ReadonlyArray<string>) {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const count = seen.get(item) ?? 0;
+    seen.set(item, count + 1);
+    return { key: `${count}:${item}`, item };
+  });
+}
+
 function VerdictLists(props: { readonly child: RoundChild }) {
   const gt = useGT();
   const { verdict } = props.child;
@@ -49,8 +59,8 @@ function VerdictLists(props: { readonly child: RoundChild }) {
                 <p className="text-xs text-muted-foreground">{gt("None")}</p>
               ) : (
                 <ol className="m-0 list-decimal ps-5 text-xs text-foreground/85">
-                  {items.map((item) => (
-                    <li key={item} className="py-0.5">
+                  {withUniqueKeys(items).map(({ key, item }) => (
+                    <li key={key} className="py-0.5">
                       {item}
                     </li>
                   ))}
@@ -127,6 +137,7 @@ export function RoundsPanel(props: {
   const subagents = useQuietThreadProjection(threadRef)?.projection.subagents ?? NO_SUBAGENTS;
   const view = deriveRoundsView(subagents);
   const [insertedNote, setInsertedNote] = useState<string | null>(null);
+  // "Clear note" is only for an untouched note: once the owner edits it, it is theirs to delete.
   const noteInDraft = useComposerDraftStore((store) => {
     if (insertedNote === null) return false;
     const key = resolveComposerDraftKey(store, composerDraftTarget);
