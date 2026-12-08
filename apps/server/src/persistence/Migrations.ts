@@ -9,6 +9,11 @@ import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
+import {
+  hasPendingForkMigrations,
+  reconcileForkMigrations,
+  runForkMigrations,
+} from "./ForkMigrations.ts";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
@@ -129,8 +134,6 @@ import Migration0115 from "./Migrations/115_WorkflowRunTags.ts";
 import Migration0116 from "./Migrations/116_ForkHistoryMembership.ts";
 import Migration0117 from "./Migrations/117_WorkflowMailSender.ts";
 import Migration0118 from "./Migrations/118_WorkflowPools.ts";
-import Migration0119 from "./Migrations/119_ScrumBoards.ts";
-import Migration0120 from "./Migrations/120_ScrumTicketSprintRepair.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -252,8 +255,6 @@ const migrationEntries = [
   [116, "ForkHistoryMembership", Migration0116],
   [117, "WorkflowMailSender", Migration0117],
   [118, "WorkflowPools", Migration0118],
-  [119, "ScrumBoards", Migration0119],
-  [120, "ScrumTicketSprintRepair", Migration0120],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -314,7 +315,7 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
 
 const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
 
-// Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview reconciliation.
+// Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview and fork reconciliations.
 export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
@@ -328,7 +329,11 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
     FROM effect_sql_migrations
   `;
   const row = rows[0];
-  return (row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0;
+  return (
+    (row?.latestId ?? 0) < latestMigrationId ||
+    (row?.previewRows ?? 0) > 0 ||
+    (yield* hasPendingForkMigrations())
+  );
 });
 
 const run = Migrator.make({});
@@ -348,6 +353,8 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
   const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  // Legacy fork rows (119/120) must leave the upstream ledger before it is checked against the manifest.
+  const forkReconciled = hasPending ? yield* reconcileForkMigrations() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
@@ -389,8 +396,17 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   }).pipe(
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
-  const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
-  yield* migrations.length === 0
+  // Fork migrations follow upstream's; a partial run (a test pinning an upstream id) leaves them alone.
+  // Skipped when nothing is pending: the Migrator writes even when it has nothing to run.
+  const forkMigrations =
+    toMigrationInclusive === undefined && hasPending ? yield* runForkMigrations() : ([] as const);
+  const migrations = [
+    ...executedMigrations.map(([id, name]) => `${id}_${name}`),
+    ...forkReconciled.map((entry) => `fork-reconciled:${entry}`),
+    ...forkMigrations.map(([id, name]) => `fork:${id}_${name}`),
+  ];
+  // The desktop waits for the finished line whenever the started line was logged.
+  yield* migrations.length === 0 && !hasPending
     ? Effect.logDebug("Database schema is current")
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));
 

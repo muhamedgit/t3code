@@ -3,16 +3,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../ForkMigrations.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layer({ filename: ":memory:" })));
 
-layer("120_ScrumTicketSprintRepair", (it) => {
+layer("fork 002_ScrumTicketSprintRepair", (it) => {
   it.effect("sends tickets whose sprint is missing or on another board to the backlog", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 119 });
+      yield* runForkMigrations({ toMigrationInclusive: 1 });
 
       const at = "2026-11-26T00:00:00.000Z";
       yield* sql`
@@ -28,7 +28,7 @@ layer("120_ScrumTicketSprintRepair", (it) => {
                ('backlog', 'board-a', 'A-4', 'Backlog', NULL, ${at}, ${at})
       `;
 
-      yield* runMigrations({ toMigrationInclusive: 120 });
+      yield* runForkMigrations();
 
       const rows = yield* sql<{ readonly ticketId: string; readonly sprintId: string | null }>`
         SELECT ticket_id AS "ticketId", sprint_id AS "sprintId" FROM scrum_tickets ORDER BY ticket_id

@@ -67,6 +67,15 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 - `apps/web` uses real Chromium (`*.browser.test.{ts,tsx}`) for DOM/React tests (no jsdom) and Node for `*.test.ts`.
 - Typechecking uses `effect-tsgo tsrs --noEmit` (`@effect/tsgo`), not `typescript` (except `apps/marketing` for Astro). On Windows, open the workspace through WSL for VS Code's `.vscode/tsdk/tsgo`.
 
+## Fork migrations
+
+SentinelDev's own migrations keep a separate ledger so they never compete with upstream's ids. Upstream's live in `persistence/Migrations/` and are recorded in `effect_sql_migrations`. The fork's live in `persistence/ForkMigrations/` and are recorded in `sentinel_sql_migrations`. Both run at startup, upstream first.
+
+- Fork ids are assigned in tickets, not picked ad hoc. A ticket that adds a fork migration is blocked by the ticket that owns the previous id (001 and 002 are the scrum board; 003 is ticket comments, 004 ticket consensus, and 005 activity entries if they need a schema change).
+- Builds before the fork ledger recorded the scrum migrations as upstream 119 and 120. The first start on such a database moves exactly those two rows (matching both id and name) to the fork ledger as 1 and 2. Upstream's own 119+ are left alone, so an upstream sync applies them normally.
+- An older build can run against a reconciled database only before the upstream sync: it replays 119/120 harmlessly, and the next new-build start reconciles again. Once upstream 119–133 are recorded, an older build stops with `BadState` instead of re-running anything.
+- The owner's first start on the live database runs the reconcile. Take a file copy of the database first. Agents never touch the live database; use `vp run migrate-dev-db` to seed a dev copy.
+
 ## Desktop artifacts
 
 Unsigned local builds write to `release/`:
