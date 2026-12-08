@@ -13,6 +13,8 @@ import {
   type TicketCreateInput,
   type TicketLinkInput,
   type TicketMoveInput,
+  type TicketThreadStatesInput,
+  type TicketThreadStatesResult,
   type TicketUpdateInput,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -73,6 +75,9 @@ export class BoardHub extends Context.Service<
     readonly moveTicket: (input: TicketMoveInput) => Effect.Effect<Ticket, Err>;
     readonly linkTicket: (input: TicketLinkInput) => Effect.Effect<Ticket, Err>;
     readonly archiveTicket: (input: TicketArchiveInput) => Effect.Effect<Ticket, Err>;
+    readonly ticketThreadStates: (
+      input: TicketThreadStatesInput,
+    ) => Effect.Effect<TicketThreadStatesResult, Err>;
     readonly createSprint: (input: SprintCreateInput) => Effect.Effect<Sprint, Err>;
     readonly updateSprint: (input: SprintUpdateInput) => Effect.Effect<Sprint, Err>;
   }
@@ -145,6 +150,8 @@ const make = Effect.gen(function* () {
     service.linkTicket(input).pipe(Effect.tap((ticket) => publishForBoard(ticket.boardId)));
   const archiveTicket = (input: TicketArchiveInput) =>
     service.archiveTicket(input).pipe(Effect.tap((ticket) => publishForBoard(ticket.boardId)));
+  const ticketThreadStates = (input: TicketThreadStatesInput) =>
+    service.ticketThreadStates(input.ticketId);
   const createSprint = (input: SprintCreateInput) =>
     service.createSprint(input).pipe(Effect.tap((sprint) => publishForBoard(sprint.boardId)));
   const updateSprint = (input: SprintUpdateInput) =>
@@ -159,6 +166,7 @@ const make = Effect.gen(function* () {
     moveTicket,
     linkTicket,
     archiveTicket,
+    ticketThreadStates,
     createSprint,
     updateSprint,
   });

@@ -9,6 +9,7 @@ import {
   TicketId,
   TicketLabel,
   TicketLinks,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -91,8 +92,20 @@ export class BoardStore extends Context.Service<
       options?: { readonly includeArchived?: boolean },
     ) => Effect.Effect<ReadonlyArray<TicketRow>, BoardStoreError>;
     readonly upsertTicket: (row: TicketRow) => Effect.Effect<void, BoardStoreError>;
+    /** Which of these threads still exist, and whether each is archived. Missing ids are purged. */
+    readonly listThreadStates: (
+      threadIds: ReadonlyArray<ThreadId>,
+    ) => Effect.Effect<ReadonlyArray<ThreadStateRow>, BoardStoreError>;
   }
 >()("t3/board/BoardStore") {}
+
+export const ThreadStateRow = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  archivedAt: Schema.NullOr(IsoDateTime),
+  deletedAt: Schema.NullOr(IsoDateTime),
+});
+export type ThreadStateRow = typeof ThreadStateRow.Type;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -300,7 +313,27 @@ const make = Effect.gen(function* () {
       mapError("listTickets"),
     );
 
+  const selectThreadStates = SqlSchema.findAll({
+    Request: Schema.Array(ThreadId),
+    Result: ThreadStateRow,
+    execute: (threadIds) => sql`
+      SELECT
+        thread_id AS "threadId",
+        title,
+        archived_at AS "archivedAt",
+        deleted_at AS "deletedAt"
+      FROM orchestration_v2_projection_threads
+      WHERE thread_id IN ${sql.in(threadIds)}
+    `,
+  });
+
+  const listThreadStates = (threadIds: ReadonlyArray<ThreadId>) =>
+    threadIds.length === 0
+      ? Effect.succeed([])
+      : selectThreadStates(threadIds).pipe(NodeSqliteClient.readOnly, mapError("listThreadStates"));
+
   return BoardStore.of({
+    listThreadStates,
     getBoard,
     getBoardByProject,
     upsertBoard: Effect.fn("BoardStore.upsertBoard")(function* (row: BoardRow) {

@@ -183,6 +183,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.boardTicketMove]: "board",
   [WS_METHODS.boardTicketLink]: "board",
   [WS_METHODS.boardTicketArchive]: "board",
+  [WS_METHODS.boardTicketThreadStates]: "board",
   [WS_METHODS.boardSprintCreate]: "board",
   [WS_METHODS.boardSprintUpdate]: "board",
   [WS_METHODS.sourceControlLookupRepository]: "source-control",

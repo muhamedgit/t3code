@@ -1,8 +1,9 @@
-import { ProjectId, SprintId, type Ticket } from "@t3tools/contracts";
+import { ProjectId, SprintId, ThreadId, TicketId, type Ticket } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -230,6 +231,68 @@ describe("BoardService", () => {
       expect(yield* titles(false)).toEqual([]);
       expect(yield* titles(true)).toEqual(["Old"]);
     }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("BoardService.ticketThreadStates", () => {
+  const sqlLayer = BoardService.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+  const at = "2026-11-01T00:00:00.000Z";
+
+  const insertThread = (
+    sql: SqlClient.SqlClient,
+    id: string,
+    flags: { archived?: boolean; deleted?: boolean },
+  ) => sql`
+    INSERT INTO orchestration_v2_projection_threads (
+      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+      created_at, updated_at, archived_at, deleted_at, payload_json
+    ) VALUES (
+      ${id}, 'project-1', ${`Title ${id}`}, 'codex', 'full-access', 'default',
+      ${at}, ${at}, ${flags.archived ? at : null}, ${flags.deleted ? at : null}, '{}'
+    )
+  `;
+
+  it.effect("tells active, archived, soft-deleted and purged threads apart, in link order", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* BoardService.BoardService;
+      yield* insertThread(sql, "live", {});
+      yield* insertThread(sql, "shelved", { archived: true });
+      yield* insertThread(sql, "trashed", { deleted: true });
+      yield* insertThread(sql, "trashed-after-archive", { archived: true, deleted: true });
+      const board = yield* service.ensureBoard({ projectId: PROJECT_ID });
+      const ticket = yield* service.createTicket({ boardId: board.id, title: "Linked" });
+      const ids = ["purged", "trashed", "shelved", "live", "trashed-after-archive"].map((id) =>
+        ThreadId.make(id),
+      );
+      yield* service.linkTicket({ ticketId: ticket.id, addThreads: ids });
+
+      const { threads } = yield* service.ticketThreadStates(ticket.id);
+      expect(threads).toEqual([
+        { threadId: "purged", state: "deleted", title: null },
+        { threadId: "trashed", state: "deleted", title: null },
+        { threadId: "shelved", state: "archived", title: "Title shelved" },
+        { threadId: "live", state: "active", title: "Title live" },
+        { threadId: "trashed-after-archive", state: "deleted", title: null },
+      ]);
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("answers an empty list for a ticket with no thread links", () =>
+    Effect.gen(function* () {
+      const service = yield* BoardService.BoardService;
+      const board = yield* service.ensureBoard({ projectId: PROJECT_ID });
+      const ticket = yield* service.createTicket({ boardId: board.id, title: "Bare" });
+      expect(yield* service.ticketThreadStates(ticket.id)).toEqual({ threads: [] });
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("fails for a ticket that does not exist", () =>
+    Effect.gen(function* () {
+      const service = yield* BoardService.BoardService;
+      const error = yield* service.ticketThreadStates(TicketId.make("nope")).pipe(Effect.flip);
+      expect(error._tag).toBe("TicketNotFoundError");
+    }).pipe(Effect.provide(sqlLayer)),
   );
 });
 

@@ -18,6 +18,7 @@ import {
   TicketMoveInput,
   type TicketLinks,
   type TicketStatus,
+  type TicketThreadStatesResult,
   TicketUpdateInput,
   ThreadId,
   type ThreadPullRequestKey,
@@ -165,6 +166,9 @@ export class BoardService extends Context.Service<
     readonly moveTicket: (input: TicketMoveInput) => Effect.Effect<Ticket, BoardServiceError>;
     readonly linkTicket: (input: TicketLinkInput) => Effect.Effect<Ticket, BoardServiceError>;
     readonly archiveTicket: (input: TicketArchiveInput) => Effect.Effect<Ticket, BoardServiceError>;
+    readonly ticketThreadStates: (
+      ticketId: TicketId,
+    ) => Effect.Effect<TicketThreadStatesResult, BoardServiceError>;
     readonly createSprint: (input: SprintCreateInput) => Effect.Effect<Sprint, BoardServiceError>;
     readonly updateSprint: (input: SprintUpdateInput) => Effect.Effect<Sprint, BoardServiceError>;
   }
@@ -373,6 +377,29 @@ const make = Effect.gen(function* () {
     return next;
   });
 
+  /** A thread with no projection row was purged, so it is as gone as a soft-deleted one. */
+  const ticketThreadStates = Effect.fn("BoardService.ticketThreadStates")(function* (
+    ticketId: TicketId,
+  ) {
+    const ticket = yield* requireTicket(ticketId);
+    const rows = new Map(
+      (yield* store.listThreadStates(ticket.links.threads)).map((row) => [row.threadId, row]),
+    );
+    return {
+      threads: ticket.links.threads.map((threadId) => {
+        const row = rows.get(threadId);
+        if (row === undefined || row.deletedAt !== null) {
+          return { threadId, state: "deleted" as const, title: null };
+        }
+        return {
+          threadId,
+          state: row.archivedAt === null ? ("active" as const) : ("archived" as const),
+          title: row.title,
+        };
+      }),
+    } satisfies TicketThreadStatesResult;
+  });
+
   const createSprint = Effect.fn("BoardService.createSprint")(function* (input: SprintCreateInput) {
     yield* requireBoard(input.boardId);
     const now = yield* nowIso;
@@ -500,6 +527,7 @@ const make = Effect.gen(function* () {
     moveTicket,
     linkTicket,
     archiveTicket,
+    ticketThreadStates,
     createSprint,
     updateSprint,
   });

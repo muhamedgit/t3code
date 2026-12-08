@@ -13033,5 +13033,8 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ]
+  ],
+  "66ce853babd2f299": "Supprimer le lien vers le fil supprimé {threadId}",
+  "0352a63aa0f2828f": "Fil supprimé",
+  "9e0e71048f2e77ca": "Archivé"
 }

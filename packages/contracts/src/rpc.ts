@@ -237,6 +237,8 @@ import {
   TicketCreateInput,
   TicketLinkInput,
   TicketMoveInput,
+  TicketThreadStatesInput,
+  TicketThreadStatesResult,
   TicketUpdateInput,
 } from "./board.ts";
 import {
@@ -766,6 +768,7 @@ export const WS_METHODS = {
   boardTicketMove: "board.ticketMove",
   boardTicketLink: "board.ticketLink",
   boardTicketArchive: "board.ticketArchive",
+  boardTicketThreadStates: "board.ticketThreadStates",
   boardSprintCreate: "board.sprintCreate",
   boardSprintUpdate: "board.sprintUpdate",
 } as const;
@@ -2532,6 +2535,11 @@ const WsBoardTicketArchiveRpc = Rpc.make(WS_METHODS.boardTicketArchive, {
   success: Ticket,
   error: BoardRpcError,
 });
+const WsBoardTicketThreadStatesRpc = Rpc.make(WS_METHODS.boardTicketThreadStates, {
+  payload: TicketThreadStatesInput,
+  success: TicketThreadStatesResult,
+  error: BoardRpcError,
+});
 const WsBoardSprintCreateRpc = Rpc.make(WS_METHODS.boardSprintCreate, {
   payload: SprintCreateInput,
   success: Sprint,
@@ -2815,6 +2823,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBoardTicketMoveRpc,
   WsBoardTicketLinkRpc,
   WsBoardTicketArchiveRpc,
+  WsBoardTicketThreadStatesRpc,
   WsBoardSprintCreateRpc,
   WsBoardSprintUpdateRpc,
 ).middleware(RpcScopeAuthorization);

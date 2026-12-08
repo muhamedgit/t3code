@@ -13040,5 +13040,8 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ]
+  ],
+  "66ce853babd2f299": "Ta bort länken till den borttagna tråden {threadId}",
+  "0352a63aa0f2828f": "Tråden är borttagen",
+  "9e0e71048f2e77ca": "Arkiverat"
 }

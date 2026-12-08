@@ -13,8 +13,11 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
+
+const THREAD_STATES_IDLE_TTL_MS = 5_000;
 
 /**
  * A project's scrum board per environment. One subscription carries the whole board and the server
@@ -46,6 +49,15 @@ export function createBoardEnvironmentAtoms<R, E>(
     moveTicket: command("move-ticket", WS_METHODS.boardTicketMove),
     linkTicket: command("link-ticket", WS_METHODS.boardTicketLink),
     archiveTicket: command("archive-ticket", WS_METHODS.boardTicketArchive),
+    /** Whether each thread a ticket links to is active, archived or gone; asked once per dialog open. */
+    ticketThreadStates: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:board:ticket-thread-states",
+      tag: WS_METHODS.boardTicketThreadStates,
+      // Threads are deleted elsewhere, so reopening a dialog asks again. The short TTL only
+      // keeps the last answer on screen while it refreshes.
+      idleTtlMs: THREAD_STATES_IDLE_TTL_MS,
+      staleTimeMs: 0,
+    }),
     createSprint: command("create-sprint", WS_METHODS.boardSprintCreate),
     updateSprint: command("update-sprint", WS_METHODS.boardSprintUpdate),
   };
