@@ -104,6 +104,7 @@ vi.mock("../state/entities", async (original) => ({
   useAnyEnvironmentHiding: () => false,
   useEnvironmentThreadRefs: () => [],
   useServerConfigs: () => new Map(),
+  useQuietThreadProjection: () => null,
   waitForProject: async () => undefined,
 }));
 vi.mock("../state/queries", async (original) => ({
