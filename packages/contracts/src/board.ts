@@ -225,7 +225,7 @@ const TICKET_COMMENT_AUTHOR_KINDS = ["user", "agent"] as const;
 export const TicketCommentAuthorKind = Schema.Literals(TICKET_COMMENT_AUTHOR_KINDS);
 export type TicketCommentAuthorKind = typeof TicketCommentAuthorKind.Type;
 
-export const TICKET_COMMENT_BODY_MAX_LENGTH = 65_536;
+export const TICKET_COMMENT_BODY_MAX_LENGTH = 16_384;
 export const TICKET_COMMENT_AUTHOR_LABEL_MAX_LENGTH = 120;
 export const TICKET_COMMENT_PAGE_DEFAULT = 20;
 const TICKET_COMMENT_PAGE_MAX = 100;
@@ -265,9 +265,6 @@ export type TicketComment = typeof TicketComment.Type;
 export const TicketCommentAddInput = Schema.Struct({
   ticketId: TicketId,
   body: TicketCommentBody,
-  authorLabel: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(TICKET_COMMENT_AUTHOR_LABEL_MAX_LENGTH)),
-  ),
   consensus: Schema.optional(TicketCommentConsensus),
 });
 export type TicketCommentAddInput = typeof TicketCommentAddInput.Type;

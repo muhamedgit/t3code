@@ -105,13 +105,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
-<<<<<<< HEAD
   // Removing a link from a ticket is a board write, which the server authorizes the same way.
   [WS_METHODS.boardTicketLink]: AuthOrchestrationOperateScope,
-=======
   [WS_METHODS.boardAddComment]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardDeleteComment]: AuthOrchestrationOperateScope,
->>>>>>> 9a52915a02 (feat(server): ticket comments backend, RPCs and MCP tools)
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

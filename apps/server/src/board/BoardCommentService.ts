@@ -75,7 +75,7 @@ export const toBoardCommentRpcError = (error: BoardCommentServiceError): BoardRp
   });
 
 /** Who writes a comment is set by the caller's transport, so it is not part of the wire input. */
-export interface AddCommentInput extends Omit<TicketCommentAddInput, "authorLabel"> {
+export interface AddCommentInput extends TicketCommentAddInput {
   readonly authorKind: TicketCommentAuthorKind;
   readonly authorLabel: string;
 }

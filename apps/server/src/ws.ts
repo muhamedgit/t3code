@@ -2072,9 +2072,9 @@ export const layerWsRpc = (
         [WS_METHODS.boardSprintUpdate]: (input) =>
           boardHub.updateSprint(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
         // Clients write as the user; agents write through /mcp, which sets the agent author.
-        [WS_METHODS.boardAddComment]: ({ authorLabel, ...input }) =>
+        [WS_METHODS.boardAddComment]: (input) =>
           boardComments
-            .addComment({ ...input, authorKind: "user", authorLabel: authorLabel ?? "User" })
+            .addComment({ ...input, authorKind: "user", authorLabel: "User" })
             .pipe(Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError)),
         [WS_METHODS.boardDeleteComment]: (input) =>
           boardComments
