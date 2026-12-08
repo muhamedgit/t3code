@@ -161,6 +161,25 @@ export const TicketLinkInput = Schema.Struct({
 });
 export type TicketLinkInput = typeof TicketLinkInput.Type;
 
+export const TicketThreadStatesInput = Schema.Struct({ ticketId: TicketId });
+export type TicketThreadStatesInput = typeof TicketThreadStatesInput.Type;
+
+const TICKET_THREAD_STATES = ["active", "archived", "deleted"] as const;
+export const TicketThreadState = Schema.Literals(TICKET_THREAD_STATES);
+export type TicketThreadState = typeof TicketThreadState.Type;
+
+/** What became of each thread a ticket links to, in link order. `title` is null once deleted. */
+export const TicketThreadStatesResult = Schema.Struct({
+  threads: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      state: TicketThreadState,
+      title: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+export type TicketThreadStatesResult = typeof TicketThreadStatesResult.Type;
+
 export const TicketArchiveInput = Schema.Struct({
   ticketId: TicketId,
   archived: Schema.Boolean,

@@ -2063,6 +2063,8 @@ export const layerWsRpc = (
           boardHub.linkTicket(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
         [WS_METHODS.boardTicketArchive]: (input) =>
           boardHub.archiveTicket(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
+        [WS_METHODS.boardTicketThreadStates]: (input) =>
+          boardHub.ticketThreadStates(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
         [WS_METHODS.boardSprintCreate]: (input) =>
           boardHub.createSprint(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
         [WS_METHODS.boardSprintUpdate]: (input) =>

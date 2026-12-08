@@ -13033,5 +13033,8 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ]
+  ],
+  "66ce853babd2f299": "Remover o link para a thread excluída {threadId}",
+  "0352a63aa0f2828f": "Thread excluída",
+  "9e0e71048f2e77ca": "Arquivado"
 }

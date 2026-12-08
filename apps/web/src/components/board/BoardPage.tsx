@@ -35,7 +35,7 @@ import { useState, type DragEvent, type ReactNode } from "react";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { boardEnvironment } from "~/state/board";
-import { useProjects, useThreadShells } from "~/state/entities";
+import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { PullRequestSearchInput } from "../pullRequest/PullRequestListFilters";
@@ -68,6 +68,7 @@ import {
 } from "./boardPresentation";
 import type { BoardSearch } from "./boardSearch.logic";
 import { CompleteSprintDialog, SprintDialog, TicketDialog, type TicketDraft } from "./TicketDialog";
+import { TicketThreadLinks } from "./TicketThreadLinks";
 
 const DRAG_TYPE = "application/x-sentineldev-ticket";
 
@@ -195,8 +196,6 @@ function BoardView({
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const navigate = useNavigate();
-  const threads = useThreadShells();
   const createTicket = useAtomCommand(boardEnvironment.createTicket);
   const updateTicket = useAtomCommand(boardEnvironment.updateTicket);
   const moveTicket = useAtomCommand(boardEnvironment.moveTicket);
@@ -562,29 +561,7 @@ function BoardView({
                 <T>Linked</T>
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {openTicket.links.threads.map((threadId) => {
-                  const thread = threads.find(
-                    (candidate) =>
-                      candidate.id === threadId && candidate.environmentId === environmentId,
-                  );
-                  return (
-                    <Button
-                      key={threadId}
-                      size="xs"
-                      variant="outline"
-                      disabled={thread === undefined}
-                      onClick={() =>
-                        void navigate({
-                          to: "/$environmentId/$threadId",
-                          params: { environmentId, threadId },
-                        })
-                      }
-                    >
-                      <MessageSquareIcon aria-hidden className="size-3" />
-                      <span className="max-w-48 truncate">{thread?.title ?? threadId}</span>
-                    </Button>
-                  );
-                })}
+                <TicketThreadLinks environmentId={environmentId} ticket={openTicket} />
                 {openTicket.links.pullRequests.map((pr) => (
                   <Badge key={`${pr.host}/${pr.repository}#${pr.number}`} variant="outline">
                     {pr.repository}#{pr.number}
