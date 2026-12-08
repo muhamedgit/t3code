@@ -234,6 +234,11 @@ import {
   SprintUpdateInput,
   Ticket,
   TicketArchiveInput,
+  TicketComment,
+  TicketCommentAddInput,
+  TicketCommentDeleteInput,
+  TicketCommentListInput,
+  TicketCommentPage,
   TicketCreateInput,
   TicketLinkInput,
   TicketMoveInput,
@@ -771,6 +776,9 @@ export const WS_METHODS = {
   boardTicketThreadStates: "board.ticketThreadStates",
   boardSprintCreate: "board.sprintCreate",
   boardSprintUpdate: "board.sprintUpdate",
+  boardAddComment: "board.addComment",
+  boardDeleteComment: "board.deleteComment",
+  boardListComments: "board.listComments",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2550,6 +2558,21 @@ const WsBoardSprintUpdateRpc = Rpc.make(WS_METHODS.boardSprintUpdate, {
   success: Sprint,
   error: BoardRpcError,
 });
+const WsBoardAddCommentRpc = Rpc.make(WS_METHODS.boardAddComment, {
+  payload: TicketCommentAddInput,
+  success: TicketComment,
+  error: BoardRpcError,
+});
+const WsBoardDeleteCommentRpc = Rpc.make(WS_METHODS.boardDeleteComment, {
+  payload: TicketCommentDeleteInput,
+  success: Schema.Void,
+  error: BoardRpcError,
+});
+const WsBoardListCommentsRpc = Rpc.make(WS_METHODS.boardListComments, {
+  payload: TicketCommentListInput,
+  success: TicketCommentPage,
+  error: BoardRpcError,
+});
 
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
@@ -2826,4 +2849,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBoardTicketThreadStatesRpc,
   WsBoardSprintCreateRpc,
   WsBoardSprintUpdateRpc,
+  WsBoardAddCommentRpc,
+  WsBoardDeleteCommentRpc,
+  WsBoardListCommentsRpc,
 ).middleware(RpcScopeAuthorization);
