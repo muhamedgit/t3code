@@ -78,12 +78,34 @@ export class SprintConflictError extends Schema.TaggedError<SprintConflictError>
   }
 }
 
+/** A blocker the board's rules refuse: the ticket itself, another board's ticket, or a cycle. */
+export class TicketBlockedByError extends Schema.TaggedError<TicketBlockedByError>()(
+  "TicketBlockedByError",
+  {
+    problem: Schema.Literals(["self", "other_board", "cycle"]),
+    ticketId: TicketId,
+    blockerId: TicketId,
+  },
+) {
+  override get message(): string {
+    switch (this.problem) {
+      case "self":
+        return `Ticket ${this.ticketId} cannot block itself.`;
+      case "other_board":
+        return `Ticket ${this.blockerId} is on another project's board.`;
+      case "cycle":
+        return `Ticket ${this.blockerId} is already blocked by ${this.ticketId}, directly or through other tickets.`;
+    }
+  }
+}
+
 export type BoardServiceError =
   | BoardStoreMod.BoardStoreError
   | BoardNotFoundError
   | TicketNotFoundError
   | SprintNotFoundError
-  | SprintConflictError;
+  | SprintConflictError
+  | TicketBlockedByError;
 
 function samePr(a: ThreadPullRequestKey, b: ThreadPullRequestKey): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -96,6 +118,8 @@ function mergeLinks(
     readonly removeThreads?: ReadonlyArray<ThreadId> | undefined;
     readonly addPullRequests?: ReadonlyArray<ThreadPullRequestKey> | undefined;
     readonly removePullRequests?: ReadonlyArray<ThreadPullRequestKey> | undefined;
+    readonly addBlockedBy?: ReadonlyArray<TicketId> | undefined;
+    readonly removeBlockedBy?: ReadonlyArray<TicketId> | undefined;
   },
 ): TicketLinks {
   const removeThreads = new Set(input.removeThreads ?? []);
@@ -108,7 +132,32 @@ function mergeLinks(
   for (const pr of input.addPullRequests ?? []) {
     if (!pullRequests.some((p) => samePr(p, pr))) pullRequests.push(pr);
   }
-  return { threads, pullRequests };
+  const removeBlockers = new Set(input.removeBlockedBy ?? []);
+  const blockedBy = Array.from(
+    new Set([
+      ...(current.blockedBy ?? []).filter((id) => !removeBlockers.has(id)),
+      ...(input.addBlockedBy ?? []),
+    ]),
+  );
+  return { threads, pullRequests, ...(blockedBy.length > 0 ? { blockedBy } : {}) };
+}
+
+/** Whether `target` is reachable from `from` by following blockedBy edges. */
+function reachesThroughBlockers(
+  edges: ReadonlyMap<TicketId, ReadonlyArray<TicketId>>,
+  from: TicketId,
+  target: TicketId,
+): boolean {
+  const seen = new Set<TicketId>();
+  const stack = [from];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (id === target) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(edges.get(id) ?? []));
+  }
+  return false;
 }
 
 /**
@@ -353,10 +402,54 @@ const make = Effect.gen(function* () {
     return moved;
   });
 
+  /**
+   * A new blocker must be another ticket on this board and must not close a loop: following
+   * blockers from it, archived tickets included, never leads back to this ticket.
+   */
+  const requireBlockersAllowed = Effect.fn("BoardService.requireBlockersAllowed")(function* (
+    ticket: TicketRow,
+    links: TicketLinks,
+    added: ReadonlyArray<TicketId>,
+  ) {
+    for (const blockerId of added) {
+      if (blockerId === ticket.id) {
+        return yield* new TicketBlockedByError({ problem: "self", ticketId: ticket.id, blockerId });
+      }
+      const blocker = yield* requireTicket(blockerId);
+      if (blocker.boardId !== ticket.boardId) {
+        return yield* new TicketBlockedByError({
+          problem: "other_board",
+          ticketId: ticket.id,
+          blockerId,
+        });
+      }
+    }
+    const edges = new Map(
+      (yield* store.listTickets(ticket.boardId, { includeArchived: true })).map((t) => [
+        t.id,
+        t.links.blockedBy ?? [],
+      ]),
+    );
+    edges.set(ticket.id, links.blockedBy ?? []);
+    for (const blockerId of added) {
+      if (reachesThroughBlockers(edges, blockerId, ticket.id)) {
+        return yield* new TicketBlockedByError({
+          problem: "cycle",
+          ticketId: ticket.id,
+          blockerId,
+        });
+      }
+    }
+  });
+
   const linkTicket = Effect.fn("BoardService.linkTicket")(function* (input: TicketLinkInput) {
     const current = yield* requireTicket(input.ticketId);
+    const links = mergeLinks(current.links, input);
+    const known = new Set(current.links.blockedBy ?? []);
+    const added = (links.blockedBy ?? []).filter((id) => !known.has(id));
+    if (added.length > 0) yield* requireBlockersAllowed(current, links, added);
     const now = yield* nowIso;
-    const next: TicketRow = { ...current, links: mergeLinks(current.links, input), updatedAt: now };
+    const next: TicketRow = { ...current, links, updatedAt: now };
     yield* store.upsertTicket(next);
     yield* touchBoard(current.boardId, now);
     return next;

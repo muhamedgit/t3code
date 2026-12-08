@@ -306,3 +306,145 @@ describe("ticketKeyPrefix", () => {
     expect(BoardService.ticketKeyPrefix("---")).toBe("SENT");
   });
 });
+
+describe("BoardService blocked-by edges", () => {
+  const sqlLayer = BoardService.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+
+  const setup = Effect.gen(function* () {
+    const service = yield* BoardService.BoardService;
+    const board = yield* service.ensureBoard({ projectId: PROJECT_ID });
+    const [a, b, c] = yield* Effect.forEach(["A", "B", "C"], (title) =>
+      service.createTicket({ boardId: board.id, title }),
+    );
+    return { service, board, a: a!, b: b!, c: c! };
+  });
+
+  it.effect("records blockers and clears them, omitting the field when none are left", () =>
+    Effect.gen(function* () {
+      const { service, a, b, c } = yield* setup;
+      const added = yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id, c.id, b.id] });
+      expect(added.links.blockedBy).toEqual([b.id, c.id]);
+
+      const removed = yield* service.linkTicket({ ticketId: a.id, removeBlockedBy: [b.id] });
+      expect(removed.links.blockedBy).toEqual([c.id]);
+
+      const cleared = yield* service.linkTicket({ ticketId: a.id, removeBlockedBy: [c.id] });
+      expect("blockedBy" in cleared.links).toBe(false);
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("keeps blockers when thread and pull request links change", () =>
+    Effect.gen(function* () {
+      const { service, a, b } = yield* setup;
+      const thread = ThreadId.make("thread-1");
+      yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id] });
+      const withThread = yield* service.linkTicket({ ticketId: a.id, addThreads: [thread] });
+      expect(withThread.links.blockedBy).toEqual([b.id]);
+      const without = yield* service.linkTicket({ ticketId: a.id, removeThreads: [thread] });
+      expect(without.links).toEqual({ threads: [], pullRequests: [], blockedBy: [b.id] });
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("refuses a ticket that blocks itself", () =>
+    Effect.gen(function* () {
+      const { service, a } = yield* setup;
+      const error = yield* Effect.flip(
+        service.linkTicket({ ticketId: a.id, addBlockedBy: [a.id] }),
+      );
+      expect(error).toMatchObject({ _tag: "TicketBlockedByError", problem: "self" });
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("refuses a blocker from another board, and one that does not exist", () =>
+    Effect.gen(function* () {
+      const { service, a } = yield* setup;
+      const other = yield* service.ensureBoard({ projectId: ProjectId.make("project-2") });
+      const foreign = yield* service.createTicket({ boardId: other.id, title: "Elsewhere" });
+      const crossed = yield* Effect.flip(
+        service.linkTicket({ ticketId: a.id, addBlockedBy: [foreign.id] }),
+      );
+      expect(crossed).toMatchObject({ _tag: "TicketBlockedByError", problem: "other_board" });
+      const missing = yield* Effect.flip(
+        service.linkTicket({ ticketId: a.id, addBlockedBy: [TicketId.make("ticket_missing")] }),
+      );
+      expect(missing._tag).toBe("TicketNotFoundError");
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("refuses a two-ticket cycle", () =>
+    Effect.gen(function* () {
+      const { service, a, b } = yield* setup;
+      yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id] });
+      const error = yield* Effect.flip(
+        service.linkTicket({ ticketId: b.id, addBlockedBy: [a.id] }),
+      );
+      expect(error).toMatchObject({ _tag: "TicketBlockedByError", problem: "cycle" });
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("refuses a three-ticket cycle and leaves the board unchanged", () =>
+    Effect.gen(function* () {
+      const { service, board, a, b, c } = yield* setup;
+      yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id] });
+      yield* service.linkTicket({ ticketId: b.id, addBlockedBy: [c.id] });
+      const error = yield* Effect.flip(
+        service.linkTicket({ ticketId: c.id, addBlockedBy: [a.id] }),
+      );
+      expect(error).toMatchObject({ _tag: "TicketBlockedByError", problem: "cycle" });
+      const tickets = Option.getOrThrow(yield* service.getState(board.id)).tickets;
+      expect("blockedBy" in tickets.find((t) => t.id === c.id)!.links).toBe(false);
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("allows a diamond, which is not a cycle", () =>
+    Effect.gen(function* () {
+      const { service, board, a, b, c } = yield* setup;
+      const d = yield* service.createTicket({ boardId: board.id, title: "D" });
+      yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id, c.id] });
+      yield* service.linkTicket({ ticketId: b.id, addBlockedBy: [d.id] });
+      const closed = yield* service.linkTicket({ ticketId: c.id, addBlockedBy: [d.id] });
+      expect(closed.links.blockedBy).toEqual([d.id]);
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("sees a cycle through an archived ticket", () =>
+    Effect.gen(function* () {
+      const { service, a, b } = yield* setup;
+      yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id] });
+      yield* service.archiveTicket({ ticketId: a.id, archived: true });
+      const error = yield* Effect.flip(
+        service.linkTicket({ ticketId: b.id, addBlockedBy: [a.id] }),
+      );
+      expect(error).toMatchObject({ _tag: "TicketBlockedByError", problem: "cycle" });
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("lets an edge be removed even when its blocker is gone from the board", () =>
+    Effect.gen(function* () {
+      const { service, a, b } = yield* setup;
+      yield* service.linkTicket({ ticketId: a.id, addBlockedBy: [b.id] });
+      const removed = yield* service.linkTicket({
+        ticketId: a.id,
+        removeBlockedBy: [b.id, TicketId.make("ticket_never_existed")],
+      });
+      expect("blockedBy" in removed.links).toBe(false);
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+
+  it.effect("decodes a row stored before blockedBy existed", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { service, board, a } = yield* setup;
+      yield* sql`
+        UPDATE scrum_tickets
+        SET links_json = '{"threads":["thread-1"],"pullRequests":[]}'
+        WHERE ticket_id = ${a.id}
+      `;
+      const tickets = Option.getOrThrow(yield* service.getState(board.id)).tickets;
+      expect(tickets.find((t) => t.id === a.id)!.links).toEqual({
+        threads: ["thread-1"],
+        pullRequests: [],
+      });
+    }).pipe(Effect.provide(sqlLayer)),
+  );
+});

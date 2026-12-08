@@ -13036,5 +13036,10 @@
   ],
   "66ce853babd2f299": "Supprimer le lien vers le fil supprimé {threadId}",
   "0352a63aa0f2828f": "Fil supprimé",
-  "9e0e71048f2e77ca": "Archivé"
+  "9e0e71048f2e77ca": "Archivé",
+  "48e16d1a774f88c5": "Retirer le blocage {ticket}",
+  "86ad26bf17f4381d": "Ajouter un blocage",
+  "8f1ed97ede905a53": "Bloqué",
+  "5a6f70a62a4cd1c6": "Bloqué par",
+  "ba90769024d0a68b": "Terminé"
 }

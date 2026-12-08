@@ -68,6 +68,7 @@ import {
 } from "./boardPresentation";
 import type { BoardSearch } from "./boardSearch.logic";
 import { CompleteSprintDialog, SprintDialog, TicketDialog, type TicketDraft } from "./TicketDialog";
+import { BlockedBadge, TicketBlockers } from "./TicketBlockers";
 import { TicketThreadLinks } from "./TicketThreadLinks";
 
 const DRAG_TYPE = "application/x-sentineldev-ticket";
@@ -497,6 +498,7 @@ function BoardView({
                     {target !== null && index === target ? <DropLine /> : null}
                     <TicketCard
                       ticket={ticket}
+                      state={state}
                       dragging={ticket.id === dragging}
                       threadCount={ticket.links.threads.length}
                       onOpen={() => updateSearch({ ticket: ticket.id })}
@@ -555,6 +557,12 @@ function BoardView({
           onSubmit={(draft) => submitEdit(openTicket, draft)}
           onClose={() => updateSearch({ ticket: undefined })}
         >
+          <TicketBlockers
+            environmentId={environmentId}
+            state={state}
+            ticket={openTicket}
+            onOpenTicket={(ticketId) => updateSearch({ ticket: ticketId })}
+          />
           {openTicket.links.threads.length > 0 || openTicket.links.pullRequests.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               <span className="font-medium text-sm">
@@ -618,6 +626,7 @@ function DropLine() {
 
 function TicketCard({
   ticket,
+  state,
   dragging,
   threadCount,
   menu,
@@ -626,6 +635,7 @@ function TicketCard({
   onDragEnd,
 }: {
   readonly ticket: Ticket;
+  readonly state: BoardState;
   readonly dragging: boolean;
   readonly threadCount: number;
   readonly menu: ReactNode;
@@ -658,6 +668,7 @@ function TicketCard({
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
         <span className="font-mono">{ticket.key}</span>
+        <BlockedBadge state={state} ticket={ticket} />
         {ticket.priority === "none" ? null : (
           <span className={cn("flex items-center gap-0.5", priority.toneClassName)}>
             <priority.Icon aria-hidden className="size-3" />

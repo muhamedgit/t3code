@@ -13045,5 +13045,10 @@
   ],
   "66ce853babd2f299": "Remove link to deleted thread {threadId}",
   "0352a63aa0f2828f": "Thread deleted",
-  "9e0e71048f2e77ca": "Archived"
+  "9e0e71048f2e77ca": "Archived",
+  "48e16d1a774f88c5": "Remove blocker {ticket}",
+  "86ad26bf17f4381d": "Add a blocker",
+  "8f1ed97ede905a53": "Blocked",
+  "5a6f70a62a4cd1c6": "Blocked by",
+  "ba90769024d0a68b": "Done"
 }
