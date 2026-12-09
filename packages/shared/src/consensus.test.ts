@@ -156,6 +156,87 @@ describe("parseVerdictBlock", () => {
     expect(parseVerdictBlock(text)).toMatchObject({ verdict: "refine", must: ["a"], nice: [] });
   });
 
+  it("keeps counting items after an unindented wrapped line", () => {
+    const parsed = parseVerdictBlock(
+      block([
+        "VERDICT: refine",
+        "ROUND: 1/3",
+        "MUST:",
+        "1. foo,",
+        "rerun i18n:check",
+        "2. second",
+        "3. third",
+        "NICE: none",
+      ]),
+    );
+    expect(parsed?.must).toEqual(["foo, rerun i18n:check", "second", "third"]);
+  });
+
+  it("folds sub-bullets into their item", () => {
+    const parsed = parseVerdictBlock(
+      block([
+        "VERDICT: refine",
+        "ROUND: 1/3",
+        "MUST:",
+        "1. big problem:",
+        "   - sub a",
+        "   - sub b",
+        "unindented wrap",
+        "2. next",
+        "NICE: none",
+      ]),
+    );
+    expect(parsed?.must).toEqual(["big problem: - sub a - sub b unindented wrap", "next"]);
+  });
+
+  it("still ends MUST at unindented prose after a blank line", () => {
+    const parsed = parseVerdictBlock(
+      block(["VERDICT: refine", "ROUND: 1/3", "MUST:", "1. a", "", "Some prose.", "NICE: none"]),
+    );
+    expect(parsed?.must).toEqual(["a"]);
+  });
+
+  it("does not read an indented NICE: or MUST: continuation as a header", () => {
+    const parsed = parseVerdictBlock(
+      block([
+        "VERDICT: refine",
+        "ROUND: 1/3",
+        "MUST:",
+        "1. a.ts — wrong, see",
+        "   NICE: below",
+        "NICE:",
+        "1. b",
+        "   MUST: not a header",
+      ]),
+    );
+    expect(parsed).toMatchObject({
+      must: ["a.ts — wrong, see NICE: below"],
+      nice: ["b MUST: not a header"],
+    });
+  });
+
+  it("reads the critic round-2 verdict as 1 MUST and 2 NICE", () => {
+    const parsed = parseVerdictBlock(
+      block([
+        "VERDICT: refine",
+        "ROUND: 2/3",
+        "MUST:",
+        "1. packages/shared/src/consensus.ts (final `else { current = null; }` branch and the ITEM_LINE check before it). Real MUST items get lost or miscounted in two ways. I ran the committed parser with node to confirm both.",
+        '   - Unindented wrapped continuation. The input was `1. foo,` then an unindented `rerun i18n:check`, then `2. second` and `3. third`, then `NICE:`. The result is `must: ["foo,"]`. Items 2 and 3 are silently dropped, because the wrapped line ends the section and the later items are skipped while current === null. The same happens after `- sub a` followed by an unindented wrapped line.',
+        '   - Indented `-` sub-bullets are counted as separate items. `1. big problem:` followed by `   - sub a` and `   - sub b` gives `must: ["big problem:", "sub a", "sub b", ...]`, so one MUST is shown as three.',
+        "   - Fix: after an item, treat any non-blank line that is not a section header, fence or VERDICT: line, and not a top-level item, as a continuation, as long as no blank line came first. A blank line followed by non-item, unindented text still ends the section, which keeps the prose-after-block fix.",
+        "   - Count an item only when its indent is no deeper than the first item's indent in that section. Deeper -/*/numbered lines are folded into the previous item.",
+        "   - Add tests for an unindented wrapped item followed by more items, and for sub-bullets inside an item. The MUST count must equal the number of top-level items.",
+        "NICE:",
+        "1. consensus.ts — an indented continuation that starts with `NICE:` or `MUST:` makes the whole block null → require ^(MUST|NICE): at column 0.",
+        "2. bold-wrapped or > -quoted blocks return null; acceptable, no change.",
+      ]),
+    );
+    expect(parsed?.must).toHaveLength(1);
+    expect(parsed?.nice).toHaveLength(2);
+    expect(parsed).toMatchObject({ verdict: "refine", round: 2, of: 3 });
+  });
+
   it("returns null for a section with text but no items", () => {
     expect(
       parseVerdictBlock(

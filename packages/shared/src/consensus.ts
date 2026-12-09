@@ -19,10 +19,11 @@ export interface VerdictBlock {
 
 const VERDICT_LINE = /^\s*VERDICT:(.*)$/i;
 const ROUND_LINE = /^\s*ROUND:\s*(\d+)\s*\/\s*(\d+)\s*$/i;
-const SECTION_LINE = /^\s*(MUST|NICE):(.*)$/i;
+const SECTION_LINE = /^(MUST|NICE):(.*)$/i;
 const ITEM_LINE = /^\s*(?:\d+[.)]|[-*])\s+(.*\S)\s*$/;
 const FENCE_LINE = /^\s*```/;
 const INDENTED_LINE = /^\s/;
+const indentOf = (line: string) => line.length - line.trimStart().length;
 
 const isVerdict = (line: string) => {
   const value = VERDICT_LINE.exec(line)?.[1]?.trim().toLowerCase();
@@ -31,9 +32,9 @@ const isVerdict = (line: string) => {
 
 /**
  * Reads the last `VERDICT:` block in the format the consensus-loop skill defines. A block that
- * is missing a part, or has an unknown verdict, is null rather than a guess. A line that is not an
- * item, not an indented continuation and not a section header ends the section, as does a code
- * fence or the next `VERDICT:` line, so prose after the block is never glued onto an item.
+ * is missing a part, or has an unknown verdict, is null rather than a guess. Sub-bullets and wraps
+ * fold into their item; a fence, `VERDICT:` line, or unindented prose after a blank line (or under
+ * the last section) ends the section. Headers count only at column 0.
  */
 export function parseVerdictBlock(text: string | null): VerdictBlock | null {
   if (text === null) return null;
@@ -51,6 +52,8 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
   const sections: Record<"must" | "nice", string[] | null> = { must: null, nice: null };
   let current: string[] | null = null;
   let sectionHasItem = false;
+  let itemIndent = 0;
+  let blankSinceItem = false;
 
   for (const line of lines.slice(start + 1)) {
     if (FENCE_LINE.test(line) || VERDICT_LINE.test(line)) break;
@@ -69,27 +72,32 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
       sections[name] = [];
       current = inline === "" ? sections[name] : null;
       sectionHasItem = false;
+      blankSinceItem = false;
       continue;
     }
     if (current === null) continue;
     if (line.trim() === "") {
       // The reply ends with the block, so a blank line after NICE items closes it.
       if (sectionHasItem && current === sections.nice) current = null;
+      else blankSinceItem = true;
       continue;
     }
     const item = ITEM_LINE.exec(line);
-    if (item !== null) {
+    if (item !== null && (!sectionHasItem || indentOf(line) <= itemIndent)) {
+      if (!sectionHasItem) itemIndent = indentOf(line);
       current.push(item[1]!);
       sectionHasItem = true;
-    } else if (sectionHasItem && INDENTED_LINE.test(line)) {
-      current[current.length - 1] += ` ${line.trim()}`;
-    } else if (!sectionHasItem && line.trim().toLowerCase() === "none") {
+      blankSinceItem = false;
+    } else if (sectionHasItem) {
+      // Deeper sub-bullets, indented wraps and, inside MUST, unindented wraps continue the item.
+      const continues = INDENTED_LINE.test(line) || (!blankSinceItem && current !== sections.nice);
+      if (continues) current[current.length - 1] += ` ${line.trim()}`;
+      else current = null;
+    } else if (line.trim().toLowerCase() === "none") {
       current = null;
-    } else if (!sectionHasItem) {
+    } else {
       // Text under a header that is not an item: unreadable, not "0 items".
       return null;
-    } else {
-      current = null;
     }
   }
 
