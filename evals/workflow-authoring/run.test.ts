@@ -1,5 +1,6 @@
 // A test of an eval script, which works on plain file paths.
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { expect, it } from "vite-plus/test";
@@ -34,4 +35,28 @@ it("an answer to another task fails with the reason", async () => {
   expect(
     await grade(fixture("webhook-filter-and-dedupe"), entry("replay-keeps-what-it-read")),
   ).toEqual(["restart while waiting: No workflow named stamp is defined."]);
+});
+
+it("the consensus loop in the skill is the reference answer to critic-loop", () => {
+  const skill = NodeFS.readFileSync(
+    NodePath.join(import.meta.dirname, "../../skills/t3-workflows/SKILL.md"),
+    "utf8",
+  );
+  const example = NodeFS.readFileSync(fixture("critic-loop"), "utf8");
+  expect(skill).toContain(`\`\`\`ts\n${example}\`\`\``);
+});
+
+it("a loop whose thread titles miss the round convention fails the critic-loop case", async () => {
+  const problems = await grade(fixture("critic-loop-wrong-titles"), entry("critic-loop"));
+  expect(problems).toContain(
+    'never converges: The proposer thread is titled "Proposer round 1", not "Proposer · round <n>".',
+  );
+  expect(problems).toContain(
+    'converges in round 2: The critic thread is titled "Critic: 1", not "Critic · round <n>".',
+  );
+});
+
+it("a loop that reuses a journal key fails the critic-loop case", async () => {
+  const problems = await grade(fixture("critic-loop-reused-names"), entry("critic-loop"));
+  expect(problems.join("\n")).toContain("Names are unique in a run.");
 });

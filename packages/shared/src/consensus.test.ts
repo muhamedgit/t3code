@@ -12,6 +12,19 @@ describe("parseRoundTitle", () => {
     });
   });
 
+  // The titles the consensus-loop example in skills/t3-workflows/SKILL.md gives its agents, for
+  // n = 1..3: `Proposer · round ${n}` and `Critic · round ${n}`.
+  it.each([
+    ["Proposer · round 1", "Proposer", 1],
+    ["Critic · round 1", "Critic", 1],
+    ["Proposer · round 2", "Proposer", 2],
+    ["Critic · round 2", "Critic", 2],
+    ["Proposer · round 3", "Proposer", 3],
+    ["Critic · round 3", "Critic", 3],
+  ])("reads the workflow example title %j", (title, role, round) => {
+    expect(parseRoundTitle(title)).toEqual({ role, round });
+  });
+
   it.each([
     "Planner · round 1 (retry)",
     "Planner - round 1",
