@@ -92,6 +92,11 @@ export class BoardStore extends Context.Service<
       options?: { readonly includeArchived?: boolean },
     ) => Effect.Effect<ReadonlyArray<TicketRow>, BoardStoreError>;
     readonly upsertTicket: (row: TicketRow) => Effect.Effect<void, BoardStoreError>;
+    /** Every ticket on the board, archived ones too, that links this thread. */
+    readonly listTicketIdsLinkingThread: (
+      boardId: BoardId,
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<TicketId>, BoardStoreError>;
     /** Which of these threads still exist, and whether each is archived. Missing ids are purged. */
     readonly listThreadStates: (
       threadIds: ReadonlyArray<ThreadId>,
@@ -332,7 +337,25 @@ const make = Effect.gen(function* () {
       ? Effect.succeed([])
       : selectThreadStates(threadIds).pipe(NodeSqliteClient.readOnly, mapError("listThreadStates"));
 
+  const selectTicketIdsLinkingThread = SqlSchema.findAll({
+    Request: Schema.Struct({ boardId: BoardId, threadId: ThreadId }),
+    Result: Schema.Struct({ ticketId: TicketId }),
+    execute: ({ boardId, threadId }) => sql`
+      SELECT ticket_id AS "ticketId"
+      FROM scrum_tickets, json_each(links_json, '$.threads') AS j
+      WHERE board_id = ${boardId} AND j.value = ${threadId}
+    `,
+  });
+
+  const listTicketIdsLinkingThread = (boardId: BoardId, threadId: ThreadId) =>
+    selectTicketIdsLinkingThread({ boardId, threadId }).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((rows) => rows.map((row) => row.ticketId)),
+      mapError("listTicketIdsLinkingThread"),
+    );
+
   return BoardStore.of({
+    listTicketIdsLinkingThread,
     listThreadStates,
     getBoard,
     getBoardByProject,
