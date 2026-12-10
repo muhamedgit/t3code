@@ -33,8 +33,8 @@ const isVerdict = (line: string) => {
 /**
  * Reads the last `VERDICT:` block in the format the consensus-loop skill defines. A block that
  * is missing a part, or has an unknown verdict, is null rather than a guess. Sub-bullets and wraps
- * fold into their item; a fence, `VERDICT:` line, or unindented prose after a blank line (or under
- * the last section) ends the section. Headers count only at column 0.
+ * fold into their item; a fence, `VERDICT:` line, or unindented prose after a blank line (or after
+ * the last NICE item with no item below it) ends the section. Headers count only at column 0.
  */
 export function parseVerdictBlock(text: string | null): VerdictBlock | null {
   if (text === null) return null;
@@ -54,6 +54,9 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
   let sectionHasItem = false;
   let itemIndent = 0;
   let blankSinceItem = false;
+  // An unindented line right after a NICE item may be a wrap or prose after the block; it joins
+  // the item only if another item follows.
+  let pendingNiceTail: string | null = null;
 
   for (const line of lines.slice(start + 1)) {
     if (FENCE_LINE.test(line) || VERDICT_LINE.test(line)) break;
@@ -73,11 +76,13 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
       current = inline === "" ? sections[name] : null;
       sectionHasItem = false;
       blankSinceItem = false;
+      pendingNiceTail = null;
       continue;
     }
     if (current === null) continue;
     if (line.trim() === "") {
       // The reply ends with the block, so a blank line after NICE items closes it.
+      pendingNiceTail = null;
       if (sectionHasItem && current === sections.nice) current = null;
       else blankSinceItem = true;
       continue;
@@ -85,14 +90,24 @@ export function parseVerdictBlock(text: string | null): VerdictBlock | null {
     const item = ITEM_LINE.exec(line);
     if (item !== null && (!sectionHasItem || indentOf(line) <= itemIndent)) {
       if (!sectionHasItem) itemIndent = indentOf(line);
+      if (pendingNiceTail !== null) {
+        current[current.length - 1] += ` ${pendingNiceTail}`;
+        pendingNiceTail = null;
+      }
       current.push(item[1]!);
       sectionHasItem = true;
       blankSinceItem = false;
     } else if (sectionHasItem) {
       // Deeper sub-bullets, indented wraps and, inside MUST, unindented wraps continue the item.
-      const continues = INDENTED_LINE.test(line) || (!blankSinceItem && current !== sections.nice);
-      if (continues) current[current.length - 1] += ` ${line.trim()}`;
-      else current = null;
+      if (pendingNiceTail !== null) {
+        pendingNiceTail += ` ${line.trim()}`;
+      } else if (INDENTED_LINE.test(line) || (!blankSinceItem && current !== sections.nice)) {
+        current[current.length - 1] += ` ${line.trim()}`;
+      } else if (!blankSinceItem) {
+        pendingNiceTail = line.trim();
+      } else {
+        current = null;
+      }
     } else if (line.trim().toLowerCase() === "none") {
       current = null;
     } else {

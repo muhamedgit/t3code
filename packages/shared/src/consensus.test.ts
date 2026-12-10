@@ -139,6 +139,22 @@ describe("parseVerdictBlock", () => {
     expect(parseVerdictBlock(text)?.nice).toEqual(["b"]);
   });
 
+  it("keeps counting NICE items after an unindented wrapped line", () => {
+    const parsed = parseVerdictBlock(
+      block([
+        "VERDICT: refine",
+        "ROUND: 1/3",
+        "MUST: none",
+        "NICE:",
+        "1. first item",
+        "wrapped tail",
+        "2. second item",
+        "3. third item",
+      ]),
+    );
+    expect(parsed?.nice).toEqual(["first item wrapped tail", "second item", "third item"]);
+  });
+
   it("finds the real block when the format template is quoted after it", () => {
     const text = block([
       "VERDICT: refine",
