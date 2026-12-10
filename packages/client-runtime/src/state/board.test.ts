@@ -19,6 +19,7 @@ import {
   boardScopeCounts,
   resolveBoardScope,
   ticketBlockerCandidates,
+  ticketNeedsDecision,
   ticketOpenBlockers,
 } from "./board.ts";
 
@@ -164,5 +165,17 @@ describe("ticket blockers", () => {
     const a = state.tickets[0]!;
     // c and d depend on a, directly or through each other: blocking a on them would loop.
     expect(ticketBlockerCandidates(state, a).map((t) => t.id)).toEqual(["e"]);
+  });
+});
+
+describe("ticketNeedsDecision", () => {
+  const withConsensus = (verdict: "converged" | "refine", round: number) =>
+    ticket("a", { consensus: { verdict, round, of: 3, mustCount: verdict === "refine" ? 1 : 0 } });
+
+  it("is true only at refine on the last round", () => {
+    expect(ticketNeedsDecision(withConsensus("refine", 3))).toBe(true);
+    expect(ticketNeedsDecision(withConsensus("refine", 2))).toBe(false);
+    expect(ticketNeedsDecision(withConsensus("converged", 3))).toBe(false);
+    expect(ticketNeedsDecision(ticket("a"))).toBe(false);
   });
 });

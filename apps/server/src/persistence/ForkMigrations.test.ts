@@ -10,6 +10,7 @@ import {
 } from "./ForkMigrations.ts";
 import Migration001 from "./ForkMigrations/001_ScrumBoards.ts";
 import Migration002 from "./ForkMigrations/002_ScrumTicketSprintRepair.ts";
+import Migration004 from "./ForkMigrations/004_ScrumTicketConsensus.ts";
 import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 
 const upstreamHead = Math.max(...migrationManifest.map(([id]) => id));
@@ -78,6 +79,14 @@ const makeLegacyDatabase = Effect.gen(function* () {
     INSERT INTO scrum_tickets (ticket_id, board_id, ticket_key, title, created_at, updated_at)
     VALUES ('ticket-a', 'board-a', 'SEND-1', 'Kept', ${createdAt}, ${createdAt})
   `;
+});
+
+const ticketColumns = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly name: string }>`
+    SELECT name FROM pragma_table_info('scrum_tickets') ORDER BY cid
+  `;
+  return rows.map((row) => row.name);
 });
 
 const ticketTitles = Effect.gen(function* () {
@@ -169,8 +178,62 @@ describe("fork migrations ledger", () => {
       assert.deepStrictEqual(yield* ticketTitles, ["Kept"]);
       assert.deepStrictEqual(
         (yield* forkLedger).map(([id]) => id),
+        forkMigrationManifest.map(([id]) => id),
+      );
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("fork 004 adds the consensus column on a fresh database", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+
+      assert.include(yield* ticketColumns, "consensus_json");
+      assert.include(
+        (yield* forkLedger).map(([id, name]) => `${id}_${name}`),
+        "4_ScrumTicketConsensus",
+      );
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("fork 004 adds the consensus column to a database already at fork ids 1-3", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      // Put the database back where a build before this migration left it, with a ticket on it.
+      yield* sql`ALTER TABLE scrum_tickets DROP COLUMN consensus_json`;
+      yield* sql`DELETE FROM sentinel_sql_migrations WHERE migration_id = 4`;
+      yield* sql`
+        INSERT INTO scrum_boards (board_id, project_id, name, key_prefix, created_at, updated_at)
+        VALUES ('board-a', 'project-a', 'Board', 'SEND', ${createdAt}, ${createdAt})
+      `;
+      yield* sql`
+        INSERT INTO scrum_tickets (ticket_id, board_id, ticket_key, title, created_at, updated_at)
+        VALUES ('ticket-a', 'board-a', 'SEND-1', 'Kept', ${createdAt}, ${createdAt})
+      `;
+      assert.notInclude(yield* ticketColumns, "consensus_json");
+      assert.deepStrictEqual(
+        (yield* forkLedger).map(([id]) => id),
         [1, 2, 3],
       );
+      assert.isTrue(yield* hasPendingMigrations());
+
+      yield* runMigrations();
+
+      assert.include(yield* ticketColumns, "consensus_json");
+      assert.deepStrictEqual(yield* ticketTitles, ["Kept"]);
+      const [row] = yield* sql<{ readonly consensus_json: string | null }>`
+        SELECT consensus_json FROM scrum_tickets
+      `;
+      assert.isNull(row?.consensus_json);
+      assert.isFalse(yield* hasPendingMigrations());
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("fork 004 is safe to run on a database that already has the column", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+      yield* Migration004;
+      assert.include(yield* ticketColumns, "consensus_json");
     }).pipe(Effect.provide(memory)),
   );
 

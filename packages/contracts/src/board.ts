@@ -72,6 +72,21 @@ export const Sprint = Schema.Struct({
 });
 export type Sprint = typeof Sprint.Type;
 
+const TICKET_CONSENSUS_VERDICTS = ["converged", "refine"] as const;
+
+/** A critic's verdict on one consensus round. Structured on purpose: it is never parsed from the body. */
+export const TicketCommentConsensus = Schema.Struct({
+  verdict: Schema.Literals(TICKET_CONSENSUS_VERDICTS),
+  round: PositiveInt,
+  of: PositiveInt.annotate({ description: "Total rounds the loop allows." }),
+  mustCount: NonNegativeInt.annotate({ description: "MUST items still open after this round." }),
+}).check(
+  Schema.makeFilter((consensus) => consensus.round <= consensus.of, {
+    expected: "a round that does not exceed the total rounds",
+  }),
+);
+export type TicketCommentConsensus = typeof TicketCommentConsensus.Type;
+
 export const Ticket = Schema.Struct({
   id: TicketId,
   boardId: BoardId,
@@ -90,6 +105,11 @@ export const Ticket = Schema.Struct({
   updatedAt: IsoDateTime,
   /** Non-null once archived; archived tickets stay off the board but are recoverable. */
   archivedAt: Schema.NullOr(IsoDateTime),
+  /**
+   * The latest consensus verdict a structured comment reported. Absent when there is none, so
+   * older rows and clients that predate it decode unchanged.
+   */
+  consensus: Schema.optional(TicketCommentConsensus),
 });
 export type Ticket = typeof Ticket.Type;
 
@@ -139,6 +159,12 @@ export const TicketUpdateInput = Schema.Struct({
   description: Schema.optional(Schema.String),
   priority: Schema.optional(TicketPriority),
   labels: Schema.optional(Schema.Array(TicketLabel)),
+  consensus: Schema.optional(
+    Schema.Null.annotate({
+      description:
+        "Pass null to clear the ticket's consensus state. It is set only by a structured comment, never here.",
+    }),
+  ),
 });
 export type TicketUpdateInput = typeof TicketUpdateInput.Type;
 
@@ -235,21 +261,6 @@ export const TICKET_COMMENT_BODY_MAX_LENGTH = 16_384;
 export const TICKET_COMMENT_AUTHOR_LABEL_MAX_LENGTH = 120;
 export const TICKET_COMMENT_PAGE_DEFAULT = 20;
 const TICKET_COMMENT_PAGE_MAX = 100;
-
-const TICKET_CONSENSUS_VERDICTS = ["converged", "refine"] as const;
-
-/** A critic's verdict on one consensus round. Structured on purpose: it is never parsed from the body. */
-export const TicketCommentConsensus = Schema.Struct({
-  verdict: Schema.Literals(TICKET_CONSENSUS_VERDICTS),
-  round: PositiveInt,
-  of: PositiveInt.annotate({ description: "Total rounds the loop allows." }),
-  mustCount: NonNegativeInt.annotate({ description: "MUST items still open after this round." }),
-}).check(
-  Schema.makeFilter((consensus) => consensus.round <= consensus.of, {
-    expected: "a round that does not exceed the total rounds",
-  }),
-);
-export type TicketCommentConsensus = typeof TicketCommentConsensus.Type;
 
 const TicketCommentBody = TrimmedNonEmptyString.check(
   Schema.isMaxLength(TICKET_COMMENT_BODY_MAX_LENGTH),

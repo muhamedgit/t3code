@@ -2,6 +2,7 @@ import { ProjectId, TicketCommentId, TicketId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -265,6 +266,143 @@ describe("BoardCommentService", () => {
         })
         .pipe(Effect.flip);
       expect(noBoard._tag).toBe("TicketKeyNotFoundError");
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ticket consensus state", () => {
+  const verdict = (round: number, mustCount: number) =>
+    ({ verdict: "refine", round, of: 3, mustCount }) as const;
+
+  const boardTickets = Effect.gen(function* () {
+    const board = yield* BoardService.BoardService;
+    const state = yield* board.getStateByProject(PROJECT_ID);
+    return Option.match(state, { onNone: () => [], onSome: (found) => found.tickets });
+  });
+
+  const consensusOf = (ticketId: TicketId) =>
+    Effect.map(
+      boardTickets,
+      (tickets) => tickets.find((ticket) => ticket.id === ticketId)?.consensus,
+    );
+
+  it.effect("a structured comment sets the ticket's consensus, and a newer one replaces it", () =>
+    Effect.gen(function* () {
+      const comments = yield* BoardCommentService.BoardCommentService;
+      const ticket = yield* makeTicket;
+      expect(yield* consensusOf(ticket.id)).toBeUndefined();
+
+      yield* comments.addComment({
+        ticketId: ticket.id,
+        body: "Round 1",
+        authorKind: "agent",
+        authorLabel: "Critic",
+        consensus: verdict(1, 3),
+      });
+      expect(yield* consensusOf(ticket.id)).toEqual(verdict(1, 3));
+
+      yield* comments.addComment({
+        ticketId: ticket.id,
+        body: "Round 2",
+        authorKind: "agent",
+        authorLabel: "Critic",
+        consensus: verdict(2, 1),
+      });
+      expect(yield* consensusOf(ticket.id)).toEqual(verdict(2, 1));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("an unstructured comment leaves the consensus unchanged", () =>
+    Effect.gen(function* () {
+      const comments = yield* BoardCommentService.BoardCommentService;
+      const ticket = yield* makeTicket;
+      yield* comments.addComment({
+        ticketId: ticket.id,
+        body: "Round 1",
+        authorKind: "agent",
+        authorLabel: "Critic",
+        consensus: verdict(1, 3),
+      });
+
+      yield* comments.addComment({
+        ticketId: ticket.id,
+        // Looks like a verdict, but only the structured field counts.
+        body: "VERDICT: converged\nROUND: 3/3\nMUST: none",
+        authorKind: "user",
+        authorLabel: "User",
+      });
+
+      expect(yield* consensusOf(ticket.id)).toEqual(verdict(1, 3));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("update_ticket with a null consensus clears it, and other writes keep it", () =>
+    Effect.gen(function* () {
+      const comments = yield* BoardCommentService.BoardCommentService;
+      const board = yield* BoardService.BoardService;
+      const ticket = yield* makeTicket;
+      yield* comments.addComment({
+        ticketId: ticket.id,
+        body: "Last round",
+        authorKind: "agent",
+        authorLabel: "Critic",
+        consensus: verdict(3, 2),
+      });
+
+      const renamed = yield* board.updateTicket({ ticketId: ticket.id, title: "Renamed" });
+      expect(renamed.consensus).toEqual(verdict(3, 2));
+      const moved = yield* board.moveTicket({ ticketId: ticket.id, status: "doing" });
+      expect(moved.consensus).toEqual(verdict(3, 2));
+      expect(yield* consensusOf(ticket.id)).toEqual(verdict(3, 2));
+
+      const cleared = yield* board.updateTicket({ ticketId: ticket.id, consensus: null });
+      expect(cleared.consensus).toBeUndefined();
+      expect("consensus" in cleared).toBe(false);
+      expect(yield* consensusOf(ticket.id)).toBeUndefined();
+      // The comment that carried the verdict stays in the history.
+      expect((yield* comments.listComments({ ticketId: ticket.id })).comments).toHaveLength(1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a ticket row written before the column existed decodes with no consensus", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const board = yield* BoardService.BoardService;
+      const { id: boardId } = yield* board.ensureBoard({ projectId: PROJECT_ID });
+      yield* sql`
+        INSERT INTO scrum_tickets (ticket_id, board_id, ticket_key, title, created_at, updated_at)
+        VALUES ('ticket-old', ${boardId}, 'SENT-77', 'Old row', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')
+      `;
+
+      const old = (yield* boardTickets).find((ticket) => ticket.key === "SENT-77");
+      expect(old?.title).toBe("Old row");
+      expect(old !== undefined && "consensus" in old).toBe(false);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a failure setting the consensus rolls the comment back too", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const comments = yield* BoardCommentService.BoardCommentService;
+      const ticket = yield* makeTicket;
+      yield* sql`
+        CREATE TRIGGER refuse_consensus BEFORE UPDATE OF consensus_json ON scrum_tickets
+        BEGIN SELECT RAISE(ABORT, 'refused'); END
+      `;
+
+      const failure = yield* comments
+        .addComment({
+          ticketId: ticket.id,
+          body: "Never stored",
+          authorKind: "agent",
+          authorLabel: "Critic",
+          consensus: verdict(1, 3),
+        })
+        .pipe(Effect.flip);
+
+      expect(failure._tag).toBe("BoardStoreError");
+      expect((yield* comments.listComments({ ticketId: ticket.id })).comments).toEqual([]);
+      expect(yield* consensusOf(ticket.id)).toBeUndefined();
     }).pipe(Effect.provide(layer)),
   );
 });

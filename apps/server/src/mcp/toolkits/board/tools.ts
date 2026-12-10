@@ -127,7 +127,8 @@ const CreateTicketTool = Tool.make("create_ticket", {
   .annotate(Tool.OpenWorld, false);
 
 const UpdateTicketTool = Tool.make("update_ticket", {
-  description: "Change a ticket's title, description, priority or labels.",
+  description:
+    "Change a ticket's title, description, priority or labels. Pass consensus null to clear the consensus state on its card once the owner has decided.",
   parameters: TicketUpdateInput,
   success: Ticket,
   failure: BoardToolError,
@@ -241,7 +242,7 @@ const ReadTicketTool = Tool.make("read_ticket", {
 
 const CommentOnTicketTool = Tool.make("comment_on_ticket", {
   description:
-    "Add a comment to a ticket by its key. Comments cannot be edited. After a critic round in a consensus loop, report the verdict in consensus: it is a structured field and is never read from the body.",
+    "Add a comment to a ticket by its key. Comments cannot be edited. After a critic round in a consensus loop, report the verdict in consensus: it is a structured field, never read from the body, and it sets the ticket's consensus state.",
   parameters: Schema.Struct({
     ...ProjectTargetInput.fields,
     ticketKey: TicketKeyInput,

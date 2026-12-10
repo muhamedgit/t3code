@@ -11,6 +11,7 @@ import {
   type Ticket,
   type TicketArchiveInput,
   type TicketCreateInput,
+  type TicketId,
   type TicketLinkInput,
   type TicketMoveInput,
   type TicketThreadStatesInput,
@@ -70,6 +71,8 @@ export class BoardHub extends Context.Service<
       options?: BoardServiceMod.BoardStateOptions,
     ) => Effect.Effect<BoardState, Err>;
     readonly ensureBoard: (input: BoardEnsureInput) => Effect.Effect<Board, Err>;
+    /** Republishes the board holding this ticket, for a change made outside the hub (a comment). */
+    readonly ticketChanged: (ticketId: TicketId) => Effect.Effect<void, Err>;
     readonly createTicket: (input: TicketCreateInput) => Effect.Effect<Ticket, Err>;
     readonly updateTicket: (input: TicketUpdateInput) => Effect.Effect<Ticket, Err>;
     readonly moveTicket: (input: TicketMoveInput) => Effect.Effect<Ticket, Err>;
@@ -100,6 +103,15 @@ const make = Effect.gen(function* () {
   const publishForBoard = (boardId: BoardId) =>
     service
       .projectOf(boardId)
+      .pipe(
+        Effect.flatMap(
+          Option.match({ onNone: () => Effect.void, onSome: (projectId) => publish(projectId) }),
+        ),
+      );
+
+  const ticketChanged = (ticketId: TicketId) =>
+    service
+      .projectOfTicket(ticketId)
       .pipe(
         Effect.flatMap(
           Option.match({ onNone: () => Effect.void, onSome: (projectId) => publish(projectId) }),
@@ -161,6 +173,7 @@ const make = Effect.gen(function* () {
     watch,
     read,
     ensureBoard,
+    ticketChanged,
     createTicket,
     updateTicket,
     moveTicket,

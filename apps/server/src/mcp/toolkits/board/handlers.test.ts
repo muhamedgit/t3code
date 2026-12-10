@@ -283,6 +283,47 @@ describe("board toolkit ticket comments", () => {
     ),
   );
 
+  it.effect("a structured comment reaches board watchers, and update_ticket null clears it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { hub, call } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Decide me" });
+        const subscribed = yield* Deferred.make<void>();
+        const watcher = yield* hub.watch(PROJECT_ID, { title: project.title }).pipe(
+          Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(subscribed);
+
+        yield* call("comment_on_ticket", {
+          ticketKey: ticket.key,
+          body: "Out of rounds.",
+          consensus: { verdict: "refine", round: 3, of: 3, mustCount: 1 },
+        });
+        const read = yield* call("read_ticket", { ticketKey: ticket.key });
+        expect(read.ticket.consensus).toEqual({
+          verdict: "refine",
+          round: 3,
+          of: 3,
+          mustCount: 1,
+        });
+
+        const cleared = yield* call("update_ticket", { ticketId: ticket.id, consensus: null });
+        expect("consensus" in cleared).toBe(false);
+
+        const [initial, withVerdict, withoutVerdict] = yield* Fiber.join(watcher);
+        expect(initial!.tickets[0]!.consensus).toBeUndefined();
+        expect(withVerdict!.tickets[0]!.consensus?.round).toBe(3);
+        expect(withoutVerdict!.tickets[0]!.consensus).toBeUndefined();
+        expect((yield* call("read_ticket", { ticketKey: ticket.key })).ticket.consensus).toBe(
+          undefined,
+        );
+      }),
+    ),
+  );
+
   it.effect("never reads consensus out of the body", () =>
     Effect.scoped(
       Effect.gen(function* () {

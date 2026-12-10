@@ -225,3 +225,11 @@ export function ticketBlockerCandidates(state: BoardState, ticket: Ticket): Read
       !dependsOnTicket(other.id),
   );
 }
+
+/** A loop that used every round and still has a verdict of refine: nobody left to converge it. */
+export function ticketNeedsDecision(ticket: Ticket): boolean {
+  const consensus = ticket.consensus;
+  return (
+    consensus !== undefined && consensus.verdict === "refine" && consensus.round >= consensus.of
+  );
+}

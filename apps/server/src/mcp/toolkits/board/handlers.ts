@@ -170,13 +170,18 @@ const make = Effect.gen(function* () {
               projectId: project.projectId,
               ticketKey,
             });
-            return yield* comments.addComment({
+            const comment = yield* comments.addComment({
               ticketId: ticket.id,
               body,
               authorKind: "agent",
               authorLabel,
               ...(consensus === undefined ? {} : { consensus }),
             });
+            // A verdict changes the ticket card, so republish; the comment is already saved.
+            if (comment.consensus !== null) {
+              yield* hub.ticketChanged(comment.ticketId).pipe(Effect.ignore);
+            }
+            return comment;
           }).pipe(Effect.mapError(BoardCommentService.toBoardCommentRpcError));
         }),
     ),
