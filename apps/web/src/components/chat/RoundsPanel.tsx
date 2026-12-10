@@ -2,7 +2,6 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { OrchestrationV2Subagent, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
@@ -18,61 +17,11 @@ import { useQuietThreadProjection } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { RoundCardView } from "./RoundCardView";
 import { nextRoundNote, deriveRoundsView, type RoundChild } from "./roundsView.logic";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 
 const NO_SUBAGENTS: ReadonlyArray<OrchestrationV2Subagent> = [];
-
-/** Verdict items can repeat, so the key counts earlier copies of the same text. */
-function withUniqueKeys(items: ReadonlyArray<string>) {
-  const seen = new Map<string, number>();
-  return items.map((item) => {
-    const count = seen.get(item) ?? 0;
-    seen.set(item, count + 1);
-    return { key: `${count}:${item}`, item };
-  });
-}
-
-function VerdictLists(props: { readonly child: RoundChild }) {
-  const gt = useGT();
-  const { verdict } = props.child;
-  if (verdict === null) return null;
-  const lists = [
-    { label: gt("MUST"), items: verdict.must },
-    { label: gt("NICE"), items: verdict.nice },
-  ];
-  return (
-    <Collapsible>
-      <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-        <ChevronDownIcon aria-hidden className="size-3.5 in-data-panel-open:rotate-0 -rotate-90" />
-        <T>Details</T>
-      </CollapsibleTrigger>
-      <CollapsiblePanel animate={false}>
-        <div className="mt-2 flex flex-col gap-2">
-          {lists.map(({ label, items }) => (
-            <section key={label} aria-label={label}>
-              <h4 className="text-2xs font-semibold tracking-wide text-muted-foreground">
-                {label}
-              </h4>
-              {items.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{gt("None")}</p>
-              ) : (
-                <ol className="m-0 list-decimal ps-5 text-xs text-foreground/85">
-                  {withUniqueKeys(items).map(({ key, item }) => (
-                    <li key={key} className="py-0.5">
-                      {item}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </section>
-          ))}
-        </div>
-      </CollapsiblePanel>
-    </Collapsible>
-  );
-}
 
 function RoundCard(props: {
   readonly child: RoundChild;
@@ -83,44 +32,29 @@ function RoundCard(props: {
   const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { child } = props;
-  const { subagent, verdict } = child;
+  const { subagent } = child;
   const note = nextRoundNote(child);
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-border/60 p-2.5">
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">
-          {child.role}
-        </span>
-        <span className="shrink-0 text-2xs text-muted-foreground">
-          {threadRelationshipStatusLabel(subagent.status, m)}
-        </span>
-      </div>
-      {verdict === null ? null : (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={verdict.verdict === "converged" ? "success" : "warning"}>
-            {verdict.verdict === "converged" ? gt("Converged") : gt("Refine")}
-          </Badge>
-          <Badge variant="outline">{gt("{count} MUST", { count: verdict.must.length })}</Badge>
-        </div>
+    <RoundCardView
+      role={child.role}
+      status={threadRelationshipStatusLabel(subagent.status, m)}
+      verdict={child.verdict}
+    >
+      {subagent.childThreadId === null ? null : (
+        <Button
+          size="compact"
+          variant="outline"
+          {...trigger((intent) => props.onOpenTranscript(subagent.childThreadId!, intent))}
+        >
+          {gt("Open transcript")}
+        </Button>
       )}
-      <VerdictLists child={child} />
-      <div className="flex flex-wrap items-center gap-1.5">
-        {subagent.childThreadId === null ? null : (
-          <Button
-            size="compact"
-            variant="outline"
-            {...trigger((intent) => props.onOpenTranscript(subagent.childThreadId!, intent))}
-          >
-            {gt("Open transcript")}
-          </Button>
-        )}
-        {note === null ? null : (
-          <Button size="compact" variant="ghost" onClick={() => props.onNote(child)}>
-            {gt("Note to next round")}
-          </Button>
-        )}
-      </div>
-    </li>
+      {note === null ? null : (
+        <Button size="compact" variant="ghost" onClick={() => props.onNote(child)}>
+          {gt("Note to next round")}
+        </Button>
+      )}
+    </RoundCardView>
   );
 }
 

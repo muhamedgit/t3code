@@ -62,6 +62,7 @@ const state = vi.hoisted(() => ({
   detailError: null as string | null,
   linked: [] as ReadonlyArray<string>,
   sessionId: null as string | null,
+  shells: [] as ReadonlyArray<{ environmentId: string; id: string; title: string }>,
 }));
 const canOperate = Atom.make(true);
 const cannotOperate = Atom.make(false);
@@ -79,6 +80,7 @@ function setup(
   state.detailError = null;
   state.linked = [];
   state.sessionId = null;
+  state.shells = [];
 }
 
 const environment = { environmentId, label: "Laptop" };
@@ -128,6 +130,10 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       state.commands.push([options.label, value.input]);
       return Promise.resolve({ _tag: "Success", value: undefined });
     }) as never,
+}));
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useQuietThreadShells: (() => state.shells) as never,
 }));
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
@@ -864,5 +870,186 @@ describe("WorkflowRunsView", () => {
       .element(screen.getByRole("combobox", { name: "Kind of question" }))
       .not.toBeInTheDocument();
     localStorage.removeItem(KIND_KEY);
+  });
+});
+
+describe("WorkflowRunsView rounds", () => {
+  const FULL = 8_000;
+  const block = (verdict: "converged" | "refine", round: number, nice: string) =>
+    ["VERDICT: " + verdict, `ROUND: ${round}/3`, "MUST:", "1. first", "NICE:", "1. " + nice].join(
+      "\n",
+    );
+  /** What a step result over the cap is stored as: a string of its first characters and an ellipsis. */
+  const cut = (report: string) => `${JSON.stringify({ report }).slice(0, FULL)}…`;
+  const critic = (round: number, result: WorkflowStep["result"], minute: number) =>
+    step({
+      name: `critic ${round}`,
+      kind: "agent",
+      threadId: `thread-critic-${round}`,
+      result,
+      startedAt: at(minute),
+      endedAt: at(minute + 1),
+    });
+  const titled = (rounds: ReadonlyArray<number>) =>
+    rounds.map((round) => ({
+      environmentId: "laptop",
+      id: `thread-critic-${round}`,
+      title: `Critic · round ${round}`,
+    }));
+  const rounds = (status: WorkflowRun["status"]) => {
+    // The verdict block ends the report, so a cut inside it still leaves a readable verdict
+    // line; a cut before it leaves none.
+    const inside = "x".repeat(FULL - 80) + "\n\n" + block("refine", 2, "n".repeat(300));
+    const before = "y".repeat(FULL + 500) + "\n\n" + block("refine", 3, "late");
+    return setup(
+      {
+        runs: [run({ runId: "loop", title: "Plan loop", status, detail: "approve" })],
+        questions: status === "waiting" ? [{ ...question, runId: "loop" }] : [],
+      },
+      {
+        loop: [
+          critic(1, { report: block("converged", 1, "tidy") }, 0),
+          critic(2, cut(inside), 2),
+          critic(3, cut(before), 4),
+        ],
+      },
+    );
+  };
+
+  it("groups round titled agent steps into cards, and sends a cut result to its thread instead of a verdict", async () => {
+    rounds("running");
+    state.shells = titled([1, 2, 3]);
+    const thread = vi.fn();
+    await using _desktop = await desktop();
+    await using screen = await render(page("loop", { thread }));
+
+    const section = screen.getByRole("region", { name: "Rounds", exact: true });
+    for (const round of [1, 2, 3]) {
+      await expect
+        .element(section.getByRole("region", { name: `Round ${round}`, exact: true }))
+        .toBeVisible();
+    }
+    const first = section.getByRole("region", { name: "Round 1", exact: true });
+    await expect.element(first.getByText("Converged")).toBeVisible();
+    await expect.element(first.getByText("1 MUST")).toBeVisible();
+    for (const round of [2, 3]) {
+      const card = section.getByRole("region", { name: `Round ${round}`, exact: true });
+      await expect.element(card.getByText("Converged")).not.toBeInTheDocument();
+      await expect.element(card.getByText("Refine")).not.toBeInTheDocument();
+      await expect.element(card.getByText("Done")).toBeVisible();
+      await expect.element(card.getByRole("button", { name: "Open step thread" })).toBeVisible();
+    }
+
+    await section
+      .getByRole("region", { name: "Round 2", exact: true })
+      .getByRole("button", { name: "Open step thread" })
+      .click();
+    expect(thread).toHaveBeenCalledWith("loop", {
+      threadId: "thread-critic-2",
+      environmentId: null,
+    });
+  });
+
+  it("reads the round from the step name when its thread has no title", async () => {
+    setup(
+      { runs: [run({ runId: "loop", title: "Plan loop" })], questions: [] },
+      {
+        loop: [
+          step({
+            name: "Planner · round 1",
+            kind: "agent",
+            threadId: "thread-planner",
+            result: { report: "plan" },
+          }),
+        ],
+      },
+    );
+    await using _desktop = await desktop();
+    await using screen = await render(page("loop"));
+
+    await expect
+      .element(screen.getByRole("region", { name: "Round 1", exact: true }))
+      .toMatchTextContent("Planner");
+  });
+
+  it("shows the answer, resume and cancel controls with the latest round only while the run waits", async () => {
+    rounds("waiting");
+    state.shells = titled([1, 2, 3]);
+    await using _desktop = await desktop();
+    {
+      await using screen = await render(page("loop"));
+      const section = screen.getByRole("region", { name: "Rounds", exact: true });
+      const latest = section.getByRole("region", { name: "Round 3", exact: true });
+      await expect.element(latest.getByRole("button", { name: "Cancel run" })).toBeVisible();
+      await expect
+        .element(
+          section
+            .getByRole("region", { name: "Round 2", exact: true })
+            .getByRole("button", { name: "Cancel run" }),
+        )
+        .not.toBeInTheDocument();
+      await latest.getByRole("button", { name: "Ship", exact: true }).click();
+      await vi.waitFor(() =>
+        expect(state.commands).toEqual([
+          ["workflow answer", { runId: "loop", name: "approve", choice: "Ship" }],
+        ]),
+      );
+    }
+
+    rounds("paused");
+    state.shells = titled([1, 2, 3]);
+    {
+      await using screen = await render(page("loop"));
+      const latest = screen
+        .getByRole("region", { name: "Rounds", exact: true })
+        .getByRole("region", { name: "Round 3", exact: true });
+      await expect.element(latest.getByRole("button", { name: "Cancel run" })).toBeVisible();
+      await latest.getByRole("button", { name: "Resume" }).click();
+      await vi.waitFor(() =>
+        expect(state.commands.at(-1)).toEqual(["workflow resume", { runId: "loop" }]),
+      );
+    }
+
+    for (const status of ["running", "completed"] as const) {
+      rounds(status);
+      state.shells = titled([1, 2, 3]);
+      await using screen = await render(page("loop"));
+      const section = screen.getByRole("region", { name: "Rounds", exact: true });
+      await expect.element(section.getByText("Round 3")).toBeVisible();
+      await expect
+        .element(section.getByRole("button", { name: "Cancel run" }))
+        .not.toBeInTheDocument();
+      await expect.element(section.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+      await expect.element(section.getByRole("button", { name: "Ship" })).not.toBeInTheDocument();
+    }
+  });
+
+  it("leaves a run with no round titles as it was", async () => {
+    setup(
+      { runs: [run({ runId: "fix", title: "Fix", status: "waiting" })], questions: [] },
+      {
+        fix: [
+          step({
+            name: "implement",
+            kind: "agent",
+            threadId: "thread-fix",
+            result: { report: block("converged", 1, "tidy") },
+          }),
+        ],
+      },
+    );
+    state.shells = [{ environmentId: "laptop", id: "thread-fix", title: "Fix the login bug" }];
+    await using _desktop = await desktop();
+    await using screen = await render(page("fix"));
+
+    await expect
+      .element(screen.getByRole("region", { name: "Rounds", exact: true }))
+      .not.toBeInTheDocument();
+    const article = screen.getByRole("article", { name: "Fix" }).element();
+    // Nothing sits between the header and the flow.
+    expect(article.querySelector("header")?.nextElementSibling?.className).toContain(
+      "@2xl/feed:flex-row",
+    );
+    expect(article.textContent).not.toContain("Open step thread");
   });
 });
