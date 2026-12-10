@@ -155,7 +155,7 @@ const MoveTicketTool = Tool.make("move_ticket", {
 
 const LinkTicketTool = Tool.make("link_ticket", {
   description:
-    "Link threads or pull requests to a ticket, or remove links. With nothing to add or remove, links this thread.",
+    "Link threads or pull requests to a ticket, or remove links. addBlockedBy lists the tickets that block ticketId. With nothing to add or remove, links this thread.",
   parameters: TicketLinkInput,
   success: Ticket,
   failure: BoardToolError,

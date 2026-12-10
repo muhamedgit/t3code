@@ -18,6 +18,8 @@ import {
   boardLabels,
   boardScopeCounts,
   resolveBoardScope,
+  ticketBlockerCandidates,
+  ticketOpenBlockers,
 } from "./board.ts";
 
 const BOARD_ID = BoardId.make("board_1");
@@ -128,5 +130,39 @@ describe("board state helpers", () => {
     expect(boardDropPosition(column, shown, 0, d!.id)).toBe(0);
     // Past the last shown ticket other than the moving one: last.
     expect(boardDropPosition(column, shown, 2, a!.id)).toBe(3);
+  });
+});
+
+describe("ticket blockers", () => {
+  const blockedBy = (...ids: ReadonlyArray<string>) => ({
+    links: { threads: [], pullRequests: [], blockedBy: ids.map((id) => TicketId.make(id)) },
+  });
+
+  it("holds a ticket up while a blocker on the board is not done", () => {
+    const waiting = ticket("a", blockedBy("b", "c", "gone"));
+    const state = board([waiting, ticket("b", { status: "doing" }), ticket("c")]);
+    expect(ticketOpenBlockers(state, waiting).map((t) => t.id)).toEqual(["b", "c"]);
+
+    const finished = board([
+      waiting,
+      ticket("b", { status: "done" }),
+      ticket("c", { archivedAt: AT }),
+    ]);
+    expect(ticketOpenBlockers(finished, waiting)).toEqual([]);
+    expect(ticketOpenBlockers(board([ticket("z")]), ticket("z"))).toEqual([]);
+  });
+
+  it("offers every other ticket except current blockers and those the server would refuse", () => {
+    const state = board([
+      ticket("a", blockedBy("b")),
+      ticket("b"),
+      ticket("c", blockedBy("a")),
+      ticket("d", blockedBy("c")),
+      ticket("e"),
+      ticket("f", { archivedAt: AT }),
+    ]);
+    const a = state.tickets[0]!;
+    // c and d depend on a, directly or through each other: blocking a on them would loop.
+    expect(ticketBlockerCandidates(state, a).map((t) => t.id)).toEqual(["e"]);
   });
 });

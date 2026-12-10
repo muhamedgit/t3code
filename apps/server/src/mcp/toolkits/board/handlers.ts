@@ -113,6 +113,8 @@ const make = Effect.gen(function* () {
           input.removeThreads,
           input.addPullRequests,
           input.removePullRequests,
+          input.addBlockedBy,
+          input.removeBlockedBy,
         ].some((links) => links !== undefined && links.length > 0);
         if (!named && scope.thread === undefined) return yield* new BoardLinkTargetRequiredError();
         yield* requireThreads(input.addThreads ?? []);

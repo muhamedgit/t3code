@@ -35,7 +35,7 @@ export const toBoardRpcError = (error: Err): BoardRpcError =>
     kind:
       error._tag === "BoardStoreError"
         ? "failed"
-        : error._tag === "SprintConflictError"
+        : error._tag === "SprintConflictError" || error._tag === "TicketBlockedByError"
           ? "conflict"
           : "not_found",
     reason: error.message,

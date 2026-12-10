@@ -190,3 +190,38 @@ export function boardDropPosition(
   const index = rest.findIndex((ticket) => ticket.id === before.id);
   return index === -1 ? rest.length : index;
 }
+
+/** The tickets still holding this one up: blockers on the board that are not done or archived. */
+export function ticketOpenBlockers(state: BoardState, ticket: Ticket): ReadonlyArray<Ticket> {
+  const blockers = ticket.links.blockedBy ?? [];
+  if (blockers.length === 0) return [];
+  return state.tickets.filter(
+    (other) => blockers.includes(other.id) && other.status !== "done" && other.archivedAt === null,
+  );
+}
+
+/** Tickets the user may add as a blocker: not this one, not already a blocker, and no loop. */
+export function ticketBlockerCandidates(state: BoardState, ticket: Ticket): ReadonlyArray<Ticket> {
+  const existing = new Set(ticket.links.blockedBy ?? []);
+  const blockedBy = new Map(state.tickets.map((other) => [other.id, other.links.blockedBy ?? []]));
+  // A ticket that depends on this one, however indirectly, cannot also block it.
+  const dependsOnTicket = (start: Ticket["id"]): boolean => {
+    const seen = new Set<Ticket["id"]>();
+    const stack = [start];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (id === ticket.id) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      stack.push(...(blockedBy.get(id) ?? []));
+    }
+    return false;
+  };
+  return state.tickets.filter(
+    (other) =>
+      other.id !== ticket.id &&
+      other.archivedAt === null &&
+      !existing.has(other.id) &&
+      !dependsOnTicket(other.id),
+  );
+}

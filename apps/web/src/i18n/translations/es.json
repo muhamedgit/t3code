@@ -13031,5 +13031,10 @@
   ],
   "66ce853babd2f299": "Quitar el enlace al hilo eliminado {threadId}",
   "0352a63aa0f2828f": "Hilo eliminado",
-  "9e0e71048f2e77ca": "Archivado"
+  "9e0e71048f2e77ca": "Archivado",
+  "48e16d1a774f88c5": "Quitar bloqueo de {ticket}",
+  "86ad26bf17f4381d": "Añadir un bloqueo",
+  "8f1ed97ede905a53": "Bloqueado",
+  "5a6f70a62a4cd1c6": "Bloqueado por",
+  "ba90769024d0a68b": "Terminado"
 }

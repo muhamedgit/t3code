@@ -178,6 +178,34 @@ describe("board toolkit handlers", () => {
     ),
   );
 
+  it.effect("records and removes blockers without linking the caller's thread", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const blocked = yield* call("create_ticket", { title: "Deploy" });
+        const blocker = yield* call("create_ticket", { title: "Build" });
+
+        const added = yield* call("link_ticket", {
+          ticketId: blocked.id,
+          addBlockedBy: [blocker.id],
+        });
+        expect(added.links).toEqual({ threads: [], pullRequests: [], blockedBy: [blocker.id] });
+
+        expect(
+          yield* call("link_ticket", { ticketId: blocker.id, addBlockedBy: [blocked.id] }).pipe(
+            Effect.flip,
+          ),
+        ).toMatchObject({ _tag: "BoardRpcError", kind: "conflict" });
+
+        const removed = yield* call("link_ticket", {
+          ticketId: blocked.id,
+          removeBlockedBy: [blocker.id],
+        });
+        expect(removed.links).toEqual({ threads: [], pullRequests: [] });
+      }),
+    ),
+  );
+
   it.effect("refuses a credential without the board capability", () =>
     Effect.scoped(
       Effect.gen(function* () {

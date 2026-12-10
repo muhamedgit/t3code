@@ -52,6 +52,8 @@ export const DEFAULT_TICKET_KEY_PREFIX = "SENT";
 export const TicketLinks = Schema.Struct({
   threads: Schema.Array(ThreadId),
   pullRequests: Schema.Array(ThreadPullRequestKey),
+  /** Tickets that must finish first. Absent when there are none, so old rows decode unchanged. */
+  blockedBy: Schema.optional(Schema.Array(TicketId)),
 });
 export type TicketLinks = typeof TicketLinks.Type;
 
@@ -159,6 +161,10 @@ export const TicketLinkInput = Schema.Struct({
   removeThreads: Schema.optional(Schema.Array(ThreadId)),
   addPullRequests: Schema.optional(Schema.Array(ThreadPullRequestKey)),
   removePullRequests: Schema.optional(Schema.Array(ThreadPullRequestKey)),
+  addBlockedBy: Schema.optional(
+    Schema.Array(TicketId).annotate({ description: "Tickets that must be done first." }),
+  ),
+  removeBlockedBy: Schema.optional(Schema.Array(TicketId)),
 });
 export type TicketLinkInput = typeof TicketLinkInput.Type;
 

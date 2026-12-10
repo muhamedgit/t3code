@@ -13043,5 +13043,10 @@
   ],
   "66ce853babd2f299": "Ta bort länken till den borttagna tråden {threadId}",
   "0352a63aa0f2828f": "Tråden är borttagen",
-  "9e0e71048f2e77ca": "Arkiverat"
+  "9e0e71048f2e77ca": "Arkiverat",
+  "48e16d1a774f88c5": "Ta bort blockerare {ticket}",
+  "86ad26bf17f4381d": "Lägg till en blockerare",
+  "8f1ed97ede905a53": "Blockerad",
+  "5a6f70a62a4cd1c6": "Blockeras av",
+  "ba90769024d0a68b": "Klar"
 }
