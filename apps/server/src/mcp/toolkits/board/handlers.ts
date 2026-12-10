@@ -1,7 +1,13 @@
-import { BoardRpcError, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import {
+  BoardRpcError,
+  type ProjectId,
+  TICKET_COMMENT_AUTHOR_LABEL_MAX_LENGTH,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as BoardCommentService from "../../../board/BoardCommentService.ts";
 import * as BoardHub from "../../../board/BoardHub.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -18,6 +24,7 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projects = yield* ProjectService.ProjectService;
   const hub = yield* BoardHub.BoardHub;
+  const comments = yield* BoardCommentService.BoardCommentService;
 
   const requireBoard = McpInvocationContext.requireMcpCapability("board");
 
@@ -59,6 +66,18 @@ const make = Effect.gen(function* () {
         return yield* new BoardRpcError({ kind: "not_found", reason: `No thread ${threadId}.` });
       }
     }
+  });
+
+  /** Who an agent's comment is from: its thread's title, such as "Critic · round 2". */
+  const authorLabelOfCaller = Effect.gen(function* () {
+    const scope = yield* requireBoard;
+    const title =
+      scope.thread === undefined
+        ? scope.client?.label
+        : (yield* engine
+            .getThreadShell(scope.thread.threadId)
+            .pipe(Effect.orElseSucceed(() => null)))?.title;
+    return title?.trim().slice(0, TICKET_COMMENT_AUTHOR_LABEL_MAX_LENGTH).trim() || "Agent";
   });
 
   /** A board change by id: the capability is checked first, since no project is resolved. */
@@ -121,6 +140,43 @@ const make = Effect.gen(function* () {
     ),
     update_sprint: McpToolAccess.writesWithCapability((input) =>
       change(hub.updateSprint(input).pipe(Effect.mapError(BoardHub.toBoardRpcError))),
+    ),
+    read_ticket: McpToolAccess.reads(({ projectId, ticketKey, cursor, limit }) =>
+      Effect.gen(function* () {
+        const project = yield* resolveProject(projectId);
+        return yield* Effect.gen(function* () {
+          const ticket = yield* comments.findTicketByKey({
+            projectId: project.projectId,
+            ticketKey,
+          });
+          const page = yield* comments.listComments({
+            ticketId: ticket.id,
+            ...(cursor === undefined ? {} : { cursor }),
+            ...(limit === undefined ? {} : { limit }),
+          });
+          return { ticket, ...page };
+        }).pipe(Effect.mapError(BoardCommentService.toBoardCommentRpcError));
+      }),
+    ),
+    comment_on_ticket: McpToolAccess.writesWithCapability(
+      ({ projectId, ticketKey, body, consensus }) =>
+        Effect.gen(function* () {
+          const project = yield* resolveProject(projectId);
+          const authorLabel = yield* authorLabelOfCaller;
+          return yield* Effect.gen(function* () {
+            const ticket = yield* comments.findTicketByKey({
+              projectId: project.projectId,
+              ticketKey,
+            });
+            return yield* comments.addComment({
+              ticketId: ticket.id,
+              body,
+              authorKind: "agent",
+              authorLabel,
+              ...(consensus === undefined ? {} : { consensus }),
+            });
+          }).pipe(Effect.mapError(BoardCommentService.toBoardCommentRpcError));
+        }),
     ),
   } satisfies McpToolAccess.Handlers<typeof BoardToolkit.tools>;
 });

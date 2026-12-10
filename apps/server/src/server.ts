@@ -61,6 +61,7 @@ import { speechStreamRouteLayer } from "./speech/stream.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import * as BoardCommentService from "./board/BoardCommentService.ts";
 import * as BoardHub from "./board/BoardHub.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
@@ -949,6 +950,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerIssueService),
   // One board hub: clients (WebSocket) and agents (/mcp) publish to and watch the same boards.
   Layer.provide(BoardHub.layer),
+  Layer.provide(BoardCommentService.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(

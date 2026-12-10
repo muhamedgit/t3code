@@ -260,6 +260,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.boardTicketThreadStates]: AuthOrchestrationReadScope,
   [WS_METHODS.boardSprintCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardSprintUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardAddComment]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardDeleteComment]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardListComments]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {

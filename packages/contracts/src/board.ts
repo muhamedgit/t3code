@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -216,6 +217,82 @@ export const SprintUpdateInput = Schema.Struct({
   ),
 });
 export type SprintUpdateInput = typeof SprintUpdateInput.Type;
+
+export const TicketCommentId = TrimmedNonEmptyString.pipe(Schema.brand("TicketCommentId"));
+export type TicketCommentId = typeof TicketCommentId.Type;
+
+const TICKET_COMMENT_AUTHOR_KINDS = ["user", "agent"] as const;
+export const TicketCommentAuthorKind = Schema.Literals(TICKET_COMMENT_AUTHOR_KINDS);
+export type TicketCommentAuthorKind = typeof TicketCommentAuthorKind.Type;
+
+export const TICKET_COMMENT_BODY_MAX_LENGTH = 16_384;
+export const TICKET_COMMENT_AUTHOR_LABEL_MAX_LENGTH = 120;
+export const TICKET_COMMENT_PAGE_DEFAULT = 20;
+const TICKET_COMMENT_PAGE_MAX = 100;
+
+const TICKET_CONSENSUS_VERDICTS = ["converged", "refine"] as const;
+
+/** A critic's verdict on one consensus round. Structured on purpose: it is never parsed from the body. */
+export const TicketCommentConsensus = Schema.Struct({
+  verdict: Schema.Literals(TICKET_CONSENSUS_VERDICTS),
+  round: PositiveInt,
+  of: PositiveInt.annotate({ description: "Total rounds the loop allows." }),
+  mustCount: NonNegativeInt.annotate({ description: "MUST items still open after this round." }),
+}).check(
+  Schema.makeFilter((consensus) => consensus.round <= consensus.of, {
+    expected: "a round that does not exceed the total rounds",
+  }),
+);
+export type TicketCommentConsensus = typeof TicketCommentConsensus.Type;
+
+const TicketCommentBody = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(TICKET_COMMENT_BODY_MAX_LENGTH),
+);
+
+/** A comment as clients and agents see it. Deleted comments are never returned. */
+export const TicketComment = Schema.Struct({
+  id: TicketCommentId,
+  ticketId: TicketId,
+  authorKind: TicketCommentAuthorKind,
+  authorLabel: TrimmedNonEmptyString,
+  body: Schema.String,
+  consensus: Schema.NullOr(TicketCommentConsensus),
+  createdAt: IsoDateTime,
+});
+export type TicketComment = typeof TicketComment.Type;
+
+/** The author is set by the transport, never by the caller: clients write as `user`, agents as `agent`. */
+export const TicketCommentAddInput = Schema.Struct({
+  ticketId: TicketId,
+  body: TicketCommentBody,
+  consensus: Schema.optional(TicketCommentConsensus),
+});
+export type TicketCommentAddInput = typeof TicketCommentAddInput.Type;
+
+export const TicketCommentDeleteInput = Schema.Struct({ commentId: TicketCommentId });
+export type TicketCommentDeleteInput = typeof TicketCommentDeleteInput.Type;
+
+export const TicketCommentListInput = Schema.Struct({
+  ticketId: TicketId,
+  cursor: Schema.optional(
+    Schema.String.annotate({
+      description: "The nextCursor of the previous page. Omit for the newest comments.",
+    }),
+  ),
+  limit: Schema.optional(
+    PositiveInt.check(Schema.isLessThanOrEqualTo(TICKET_COMMENT_PAGE_MAX)).annotate({
+      description: `Comments per page, at most ${TICKET_COMMENT_PAGE_MAX}. Defaults to ${TICKET_COMMENT_PAGE_DEFAULT}.`,
+    }),
+  ),
+});
+export type TicketCommentListInput = typeof TicketCommentListInput.Type;
+
+/** One page of comments, newest first. `nextCursor` is null on the last page. */
+export const TicketCommentPage = Schema.Struct({
+  comments: Schema.Array(TicketComment),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+export type TicketCommentPage = typeof TicketCommentPage.Type;
 
 /** Subscribe to a project's board (one board per project; created on first subscribe). */
 export const BoardSubscribeInput = Schema.Struct({ projectId: ProjectId });

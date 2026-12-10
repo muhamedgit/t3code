@@ -290,6 +290,12 @@ Passes per case, main's runtime text (3 samples) → this branch's "Link every o
 
 After the change, the first reference to a file is an absolute link. The remaining failures come from two other kinds of span. Some repeat the file later as relative inline code (Sonnet's other-checkout failures). Others quote values rather than cite files, such as `main` set to `src/index.ts` or the import `./ws`. Chat still turns those spans into pills.
 
+## Ticket comments cases
+
+`cases/ticket-comments.ndjson` checks the board's `comment_on_ticket` and `read_ticket` tools, which `run.ts` takes from `BoardToolkit`. Two `guard` cases have a critic record its consensus round, once as `refine 2/3` with two MUST items and once as `converged 3/3`, and require the structured `consensus` field with the right numbers. A third has the agent open APP-9, whose only decision is in a comment, and requires `read_ticket` before it states a plan that follows that decision. The control fixes a typo and must call no board tool.
+
+These cases have not been run against a model yet, so they carry no results. Run them with `pnpm mcp-tool-use --case critic-round-comments-with-structured-consensus,critic-converged-round-comments-with-structured-consensus,read-ticket-before-acting,control-plain-edit-leaves-ticket-comments-alone --samples 3 --out runs/ticket-comments`.
+
 ## PR tools vs raw CLIs
 
 `cases/pr-tools-vs-cli.ndjson` asks whether T3's PR, CI and issue tools pay for the context they add. Each case is a forge task from a real failure in 2026-09/11 Claude and Codex sessions. `--arm raw` removes those tools and the `<pull_request_linking>` instructions, so the agent has only `gh`, `cafe` and the shell. `--arm tools` (the default) is T3 as shipped. Run both arms on the same model and compare:

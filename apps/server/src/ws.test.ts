@@ -27,6 +27,9 @@ import {
   MessageId,
   mcpClientScopes,
   ProjectId,
+  TicketCommentId,
+  TicketId,
+  TrimmedNonEmptyString,
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
@@ -47,6 +50,7 @@ import {
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerProvider,
+  type TicketComment,
 } from "@t3tools/contracts";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@t3tools/shared/socketFrameParts";
 import * as Deferred from "effect/Deferred";
@@ -127,6 +131,7 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import * as BoardCommentService from "./board/BoardCommentService.ts";
 import * as BoardHub from "./board/BoardHub.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -887,6 +892,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(BoardHub.BoardHub)({}),
+  Layer.mock(BoardCommentService.BoardCommentService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
   Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
@@ -3188,5 +3194,79 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
       Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const boardCommentRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof WS_METHODS.boardAddComment
+    > => tag !== WS_METHODS.boardAddComment,
+  ),
+);
+
+it.effect("board.addComment writes the comment as the user, whatever label the caller sends", () =>
+  Effect.gen(function* () {
+    const added: Array<BoardCommentService.AddCommentInput> = [];
+    const scopes = [AuthOrchestrationOperateScope];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(BoardCommentService.BoardCommentService)({
+        addComment: (input) =>
+          Effect.sync(() => {
+            added.push(input);
+            return {
+              id: TicketCommentId.make("comment-1"),
+              ticketId: input.ticketId,
+              authorKind: input.authorKind,
+              authorLabel: TrimmedNonEmptyString.make(input.authorLabel),
+              body: input.body,
+              consensus: null,
+              createdAt: "2026-11-01T00:00:00.000Z" as TicketComment["createdAt"],
+            };
+          }),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(boardCommentRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("board-comment-test"),
+            subject: "board-comment-test",
+            method: "browser-session-cookie",
+            scopes: [...scopes],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+
+    const ticketId = TicketId.make("ticket-1");
+    const comment = yield* client[WS_METHODS.boardAddComment]({
+      ticketId,
+      body: "Looks right to me",
+      // A client that still sends a label must not be able to choose its author.
+      ...({ authorLabel: "Critic" } as object),
+    });
+
+    assert.deepEqual(added, [
+      { ticketId, body: "Looks right to me", authorKind: "user", authorLabel: "User" },
+    ]);
+    assert.deepEqual([comment.authorKind, comment.authorLabel], ["user", "User"]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

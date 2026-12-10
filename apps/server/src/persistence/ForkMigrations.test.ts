@@ -42,11 +42,30 @@ const scrumTables = Effect.gen(function* () {
   return rows.map((row) => row.name);
 });
 
+const commentsSchema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql<{ readonly name: string }>`
+    SELECT name FROM pragma_table_info('board_ticket_comments') ORDER BY cid
+  `;
+  const indexes = yield* sql<{ readonly name: string }>`
+    SELECT name FROM pragma_index_list('board_ticket_comments') WHERE origin = 'c' ORDER BY name
+  `;
+  const described: Array<readonly [string, ReadonlyArray<string>]> = [];
+  for (const { name } of indexes) {
+    const keys = yield* sql<{ readonly name: string }>`
+      SELECT name FROM pragma_index_info(${name}) ORDER BY seqno
+    `;
+    described.push([name, keys.map((key) => key.name)]);
+  }
+  return { columns: columns.map((column) => column.name), indexes: described };
+});
+
 // What a build before the fork ledger left behind: 119/120 recorded upstream, no fork ledger.
 const makeLegacyDatabase = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* runMigrations();
   yield* sql`DROP TABLE sentinel_sql_migrations`;
+  yield* sql`DROP TABLE board_ticket_comments`;
   yield* sql`
     INSERT INTO effect_sql_migrations (migration_id, name, created_at)
     VALUES (119, 'ScrumBoards', ${createdAt}), (120, 'ScrumTicketSprintRepair', ${createdAt})
@@ -96,19 +115,62 @@ describe("fork migrations ledger", () => {
       assert.deepStrictEqual(yield* runMigrations(), []);
 
       assert.deepStrictEqual(yield* upstreamLedger, migrationManifest);
-      assert.deepStrictEqual(yield* forkLedger, [
+      // The legacy rows keep their original time; fork migrations after them run as usual.
+      const ledger = yield* forkLedger;
+      assert.deepStrictEqual(ledger.slice(0, 2), [
         [1, "ScrumBoards", createdAt],
         [2, "ScrumTicketSprintRepair", createdAt],
       ]);
+      assert.deepStrictEqual(
+        ledger.map(([id, name]) => [id, name] as const),
+        forkMigrationManifest,
+      );
       assert.deepStrictEqual(yield* ticketTitles, ["Kept"]);
 
       assert.isFalse(yield* hasPendingMigrations());
       assert.deepStrictEqual(yield* reconcileForkMigrations(), []);
       assert.deepStrictEqual(yield* runMigrations(), []);
-      assert.deepStrictEqual(yield* forkLedger, [
-        [1, "ScrumBoards", createdAt],
-        [2, "ScrumTicketSprintRepair", createdAt],
-      ]);
+      assert.deepStrictEqual(yield* forkLedger, ledger);
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("fork 003 adds the comments table on a fresh database", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+
+      assert.deepStrictEqual(yield* commentsSchema, {
+        columns: [
+          "comment_id",
+          "ticket_id",
+          "author_kind",
+          "author_label",
+          "body",
+          "consensus_json",
+          "created_at",
+          "deleted_at",
+        ],
+        indexes: [["idx_board_ticket_comments_ticket", ["ticket_id", "created_at"]]],
+      });
+      assert.include(
+        (yield* forkLedger).map(([id, name]) => `${id}_${name}`),
+        "3_BoardTicketComments",
+      );
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("fork 003 adds the comments table to a reconciled legacy database, data intact", () =>
+    Effect.gen(function* () {
+      yield* makeLegacyDatabase;
+      assert.deepStrictEqual(yield* commentsSchema, { columns: [], indexes: [] });
+
+      yield* runMigrations();
+
+      assert.deepStrictEqual((yield* commentsSchema).columns.length, 8);
+      assert.deepStrictEqual(yield* ticketTitles, ["Kept"]);
+      assert.deepStrictEqual(
+        (yield* forkLedger).map(([id]) => id),
+        [1, 2, 3],
+      );
     }).pipe(Effect.provide(memory)),
   );
 

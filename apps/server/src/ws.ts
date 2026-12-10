@@ -1,4 +1,5 @@
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
+import * as BoardCommentServiceMod from "./board/BoardCommentService.ts";
 import * as BoardHubMod from "./board/BoardHub.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -1585,6 +1586,7 @@ export const layerWsRpc = (
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const boardHub = yield* BoardHubMod.BoardHub;
+      const boardComments = yield* BoardCommentServiceMod.BoardCommentService;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const npmRelease = yield* NpmRelease.NpmRelease;
       const config = yield* ServerConfig.ServerConfig;
@@ -2069,6 +2071,19 @@ export const layerWsRpc = (
           boardHub.createSprint(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
         [WS_METHODS.boardSprintUpdate]: (input) =>
           boardHub.updateSprint(input).pipe(Effect.mapError(BoardHubMod.toBoardRpcError)),
+        // Clients write as the user; agents write through /mcp, which sets the agent author.
+        [WS_METHODS.boardAddComment]: (input) =>
+          boardComments
+            .addComment({ ...input, authorKind: "user", authorLabel: "User" })
+            .pipe(Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError)),
+        [WS_METHODS.boardDeleteComment]: (input) =>
+          boardComments
+            .deleteComment(input)
+            .pipe(Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError)),
+        [WS_METHODS.boardListComments]: (input) =>
+          boardComments
+            .listComments(input)
+            .pipe(Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError)),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
@@ -3836,6 +3851,7 @@ export const layer = Layer.unwrap(
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
     const boardHub = yield* BoardHubMod.BoardHub;
+    const boardComments = yield* BoardCommentServiceMod.BoardCommentService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -3938,6 +3954,9 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               // One hub for the server, so every client and agent sees the same board changes.
               Layer.provide(Layer.succeed(BoardHubMod.BoardHub, boardHub)),
+              Layer.provide(
+                Layer.succeed(BoardCommentServiceMod.BoardCommentService, boardComments),
+              ),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
               Layer.provide(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),

@@ -16,7 +16,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
+import * as TestClock from "effect/testing/TestClock";
 
+import * as BoardCommentService from "../../../board/BoardCommentService.ts";
 import * as BoardHub from "../../../board/BoardHub.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
@@ -58,12 +60,16 @@ const project: OrchestrationProjectShell = {
 
 /** A real hub over an in-memory database, so a tool call is checked end to end. */
 const makeHarness = Effect.fn("makeBoardToolkitHarness")(function* () {
-  const hubContext = yield* Layer.build(
-    BoardHub.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+  const boardContext = yield* Layer.build(
+    Layer.mergeAll(BoardHub.layer, BoardCommentService.layer).pipe(
+      Layer.provide(SqlitePersistence.layerMemory),
+    ),
   );
-  const hub = Context.get(hubContext, BoardHub.BoardHub);
+  const hub = Context.get(boardContext, BoardHub.BoardHub);
+  const comments = Context.get(boardContext, BoardCommentService.BoardCommentService);
   const layerDependencies = Layer.mergeAll(
     Layer.succeed(BoardHub.BoardHub, hub),
+    Layer.succeed(BoardCommentService.BoardCommentService, comments),
     Layer.mock(ProjectService.ProjectService)({
       getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
     }),
@@ -92,7 +98,7 @@ const makeHarness = Effect.fn("makeBoardToolkitHarness")(function* () {
       Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
       Effect.provide(layerDependencies),
     );
-  return { hub, call };
+  return { hub, comments, call };
 });
 
 describe("board toolkit handlers", () => {
@@ -216,6 +222,128 @@ describe("board toolkit handlers", () => {
             sprintId: SprintId.make("sprint_missing"),
           }).pipe(Effect.flip),
         ).toMatchObject({ _tag: "BoardRpcError", kind: "not_found" });
+      }),
+    ),
+  );
+});
+
+describe("board toolkit ticket comments", () => {
+  it.effect("comments by key as an agent, with structured consensus, and reads it back", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Ship comments" });
+
+        const comment = yield* call("comment_on_ticket", {
+          ticketKey: ticket.key,
+          body: "Two MUST items left.",
+          consensus: { verdict: "refine", round: 2, of: 3, mustCount: 2 },
+        });
+        expect(comment).toMatchObject({
+          ticketId: ticket.id,
+          authorKind: "agent",
+          authorLabel: THREAD_ID,
+          body: "Two MUST items left.",
+          consensus: { verdict: "refine", round: 2, of: 3, mustCount: 2 },
+        });
+
+        const read = yield* call("read_ticket", { ticketKey: ticket.key });
+        expect(read.ticket.id).toBe(ticket.id);
+        expect(read.comments).toEqual([comment]);
+        expect(read.nextCursor).toBeNull();
+      }),
+    ),
+  );
+
+  it.effect("never reads consensus out of the body", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Plain" });
+        const comment = yield* call("comment_on_ticket", {
+          ticketKey: ticket.key,
+          body: "VERDICT: converged\nROUND: 3/3\nMUST: none",
+        });
+        expect(comment.consensus).toBeNull();
+      }),
+    ),
+  );
+
+  it.effect("pages comments newest first and leaves out deleted ones", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call, comments } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Busy" });
+        const added = [];
+        for (const body of ["one", "two", "three"]) {
+          added.push(yield* call("comment_on_ticket", { ticketKey: ticket.key, body }));
+          yield* TestClock.adjust("1 second");
+        }
+        yield* comments.deleteComment({ commentId: added[2]!.id });
+
+        const first = yield* call("read_ticket", { ticketKey: ticket.key, limit: 1 });
+        expect(first.comments.map((c) => c.body)).toEqual(["two"]);
+        const second = yield* call("read_ticket", {
+          ticketKey: ticket.key,
+          limit: 1,
+          cursor: first.nextCursor!,
+        });
+        expect(second.comments.map((c) => c.body)).toEqual(["one"]);
+        expect(second.nextCursor).toBeNull();
+      }),
+    ),
+  );
+
+  it.effect("reads and comments on an archived ticket", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Old" });
+        yield* call("archive_ticket", { ticketId: ticket.id });
+        yield* call("comment_on_ticket", { ticketKey: ticket.key, body: "Late note" });
+        const read = yield* call("read_ticket", { ticketKey: ticket.key });
+        expect(read.ticket.archivedAt).not.toBeNull();
+        expect(read.comments.map((c) => c.body)).toEqual(["Late note"]);
+      }),
+    ),
+  );
+
+  it.effect("reports an unknown key, and refuses a credential without the board capability", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        expect(
+          yield* call("read_ticket", { ticketKey: "PRO-404" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "BoardRpcError", kind: "not_found" });
+        expect(
+          yield* call("comment_on_ticket", { ticketKey: "PRO-404", body: "x" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "BoardRpcError", kind: "not_found" });
+
+        const refused = { _tag: "McpCapabilityUnavailableError", capability: "board" };
+        expect(
+          yield* call("read_ticket", { ticketKey: "PRO-1" }, ["issues"]).pipe(Effect.flip),
+        ).toMatchObject(refused);
+        expect(
+          yield* call("comment_on_ticket", { ticketKey: "PRO-1", body: "x" }, ["issues"]).pipe(
+            Effect.flip,
+          ),
+        ).toMatchObject(refused);
+      }),
+    ),
+  );
+
+  it.effect("rejects a consensus whose round exceeds its total", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Strict" });
+        const failure = yield* call("comment_on_ticket", {
+          ticketKey: ticket.key,
+          body: "Bad round",
+          consensus: { verdict: "refine", round: 4, of: 3, mustCount: 1 },
+        }).pipe(Effect.flip);
+        expect(failure).toBeDefined();
+        expect((yield* call("read_ticket", { ticketKey: ticket.key })).comments).toEqual([]);
       }),
     ),
   );

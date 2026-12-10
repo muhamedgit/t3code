@@ -107,6 +107,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
   // Removing a link from a ticket is a board write, which the server authorizes the same way.
   [WS_METHODS.boardTicketLink]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardAddComment]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardDeleteComment]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
