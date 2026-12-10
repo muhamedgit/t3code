@@ -80,6 +80,7 @@ import {
 } from "@t3tools/client-runtime/workflows";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
+import { WorkflowRounds } from "./WorkflowRounds";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
 /** An agent's thread, as a step names it: the linked environment it is in, or null for this one. */
@@ -347,22 +348,52 @@ export function WorkflowRunFeed({
     }
     return stepCard(beat);
   };
+  const isThreadOpen = (thread: WorkflowThreadTarget) =>
+    openThread !== null &&
+    thread.threadId === openThread.thread &&
+    (thread.environmentId ?? undefined) === openThread.env;
   const stepCard = (beat: WorkflowBeat) => (
     <WorkflowBeatCard
       environmentId={environmentId}
       beat={beat}
       child={node.children.find((child) => child.run.runId === beat.childRun?.runId) ?? null}
       nowMs={nowMs}
-      open={
-        beat.thread !== null &&
-        openThread !== null &&
-        beat.thread.threadId === openThread.thread &&
-        (beat.thread.environmentId ?? undefined) === openThread.env
-      }
+      open={beat.thread !== null && isThreadOpen(beat.thread)}
       onSelect={onSelect}
       onOpenThread={onOpenThread}
     />
   );
+  // With the latest round: what a person does while the run waits on them.
+  const intervene =
+    run.status === "waiting" || run.status === "paused" ? (
+      <div className="mt-2 flex flex-col gap-2">
+        {run.status === "paused"
+          ? pause(
+              pausedAt?.name ?? null,
+              pausedAt?.attempts ?? run.pauses,
+              pausedAt === null ? run.detail : (pausedAt.detail ?? run.detail),
+            )
+          : node.questions.map((question) => (
+              <WorkflowQuestionCard
+                key={question.name}
+                environmentId={environmentId}
+                question={question}
+                onOpenThread={onOpenThread}
+                inline
+              />
+            ))}
+        <div>
+          <Button
+            size="compact"
+            variant="ghost-destructive"
+            disabled={busy || !canCancel}
+            onClick={() => void cancelRun()}
+          >
+            {gt("Cancel run")}
+          </Button>
+        </div>
+      </div>
+    ) : null;
   const resultLines = workflowResultLines(run.result);
   const pausedApart = run.status === "paused" && pausedAt === null;
   const keys = new Set([
@@ -536,6 +567,16 @@ export function WorkflowRunFeed({
             </ul>
           )}
         </header>
+
+        {beats.some((beat) => beat.kind === "agent") ? (
+          <WorkflowRounds
+            environmentId={environmentId}
+            beats={beats}
+            isOpen={isThreadOpen}
+            onOpenThread={onOpenThread}
+            intervene={intervene}
+          />
+        ) : null}
 
         {detail.error ||
         feed === null ||
