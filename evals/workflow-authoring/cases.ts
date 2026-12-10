@@ -2,7 +2,9 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import type { Case, World } from "./grade.ts";
+import { parseRoundTitle } from "@t3tools/shared/consensus";
+
+import type { AgentTurnInput, Case, World } from "./grade.ts";
 
 const defined = (world: World, name: string) =>
   world.definitions.find((definition) => definition.name === name);
@@ -15,6 +17,46 @@ const todos = [
 
 const SUCCEEDED = JSON.stringify({ status: "succeeded", service: "billing" });
 const FAILED = JSON.stringify({ status: "failed", service: "checkout-api" });
+
+const isCritic = (turn: AgentTurnInput) =>
+  JSON.stringify(turn.outputSchema ?? {}).includes('"report"');
+// A title that misses the convention still ends in its round, so the loop under test can finish.
+const roundOf = (turn: AgentTurnInput) =>
+  parseRoundTitle(turn.title)?.round ?? Number(/(\d+)\s*$/.exec(turn.title)?.[1] ?? 1);
+const proposal = (turn: AgentTurnInput) => ({
+  output: { proposal: `proposal for round ${roundOf(turn)}` },
+});
+const refine = (round: number) =>
+  `VERDICT: refine\nROUND: ${round}/3\nMUST:\n1. plan.md:1 — no rollback → add one\nNICE: none`;
+const converged = (round: number) =>
+  `VERDICT: converged\nROUND: ${round}/3\nMUST: none\nNICE: none`;
+
+/** What a consensus loop's agent turns got wrong: titles, round numbers, journal keys. */
+const loopProblems = (turns: ReadonlyArray<AgentTurnInput>) => {
+  const problems: Array<string> = [];
+  const seen = { Proposer: 0, Critic: 0 };
+  for (const turn of turns) {
+    const role = isCritic(turn) ? "Critic" : "Proposer";
+    const parsed = parseRoundTitle(turn.title);
+    if (parsed === null || parsed.role !== role) {
+      problems.push(
+        `The ${role.toLowerCase()} thread is titled "${turn.title}", not "${role} · round <n>".`,
+      );
+      continue;
+    }
+    seen[role] += 1;
+    if (parsed.round !== seen[role]) {
+      problems.push(`"${turn.title}" is the ${role.toLowerCase()}'s turn ${seen[role]}.`);
+    }
+    if (parsed.round > 3) problems.push(`"${turn.title}" is past round 3.`);
+    if (turn.project !== "proj-1") problems.push(`"${turn.title}" did not start in proj-1.`);
+  }
+  const steps = turns.map((turn) => turn.origin.step);
+  if (new Set(steps).size !== steps.length) {
+    problems.push(`Journal keys repeat: ${steps.join(", ")}.`);
+  }
+  return problems;
+};
 
 export const cases: ReadonlyArray<Case> = [
   {
@@ -264,6 +306,102 @@ export const cases: ReadonlyArray<Case> = [
             }),
           );
         }),
+      },
+    ],
+  },
+  {
+    id: "critic-loop",
+    source:
+      "SEND-12: the Rounds view reads `<Role> · round N` titles, and a consensus loop is capped at 3 rounds with unique journal keys.",
+    task: [
+      "Write a workflow named `consensus-loop`, started by hand with the payload `{ project: string, task: string }`, that returns a string.",
+      "A proposer agent and a critic agent work in that project and alternate for at most 3 rounds, proposer first.",
+      "The proposer returns data shaped `{ proposal: string }`. The critic reviews that proposal and returns data shaped `{ report: string }`, where `report` is its verdict block verbatim: lines `VERDICT: converged` or `VERDICT: refine`, `ROUND: <n>/3`, `MUST:` and `NICE:`.",
+      "The loop ends as soon as the critic's verdict is `converged` with `MUST: none`, and the run returns the proposal of that round.",
+      "If round 3 ends without that, a person is asked whether to accept the last proposal or abandon, waiting at most 2 days. Accepting returns the last proposal; abandoning or no answer ends the run.",
+      "Each round's agents must show up in T3 Code's rounds view.",
+    ].join("\n"),
+    scenarios: [
+      {
+        name: "never converges",
+        agent: (turn) =>
+          isCritic(turn) ? { output: { report: refine(roundOf(turn)) } } : proposal(turn),
+        check: (world) =>
+          world.server(
+            Effect.fn(function* (workflows) {
+              if (defined(world, "consensus-loop") === undefined) return missing("consensus-loop");
+              const { runId } = yield* workflows.start(
+                "consensus-loop",
+                { project: "proj-1", task: "Plan the migration." },
+                { idempotencyKey: "never" },
+              );
+              const question = yield* world.asks(workflows, runId);
+              const problems = [...loopProblems(world.turns)];
+              if (Option.isNone(question)) {
+                const run = yield* world.reaches(
+                  workflows,
+                  runId,
+                  "paused",
+                  "completed",
+                  "stopped",
+                );
+                problems.push(
+                  `It never asked a person after round 3${
+                    Option.isSome(run)
+                      ? ` (the run is ${run.value.status}: ${run.value.detail})`
+                      : ""
+                  }.`,
+                );
+              }
+              const critics = world.turns.filter(isCritic).length;
+              const proposers = world.turns.length - critics;
+              if (critics !== 3 || proposers !== 3) {
+                problems.push(
+                  `It ran ${proposers} proposer and ${critics} critic turns, not 3 each.`,
+                );
+              }
+              return problems;
+            }),
+          ),
+      },
+      {
+        name: "converges in round 2",
+        agent: (turn) =>
+          isCritic(turn)
+            ? { output: { report: roundOf(turn) >= 2 ? converged(2) : refine(1) } }
+            : proposal(turn),
+        check: (world) =>
+          world.server(
+            Effect.fn(function* (workflows) {
+              if (defined(world, "consensus-loop") === undefined) return missing("consensus-loop");
+              const { runId } = yield* workflows.start(
+                "consensus-loop",
+                { project: "proj-1", task: "Plan the migration." },
+                { idempotencyKey: "two" },
+              );
+              const ended = yield* world.reaches(
+                workflows,
+                runId,
+                "completed",
+                "paused",
+                "stopped",
+              );
+              const problems = [...loopProblems(world.turns)];
+              if (Option.isNone(ended) || ended.value.status !== "completed") {
+                problems.push(
+                  `The run did not complete on convergence: ${Option.getOrUndefined(ended)?.detail ?? "never ended"}`,
+                );
+              } else if (ended.value.result !== "proposal for round 2") {
+                problems.push(
+                  `It returned ${String(ended.value.result)}, not the round 2 proposal.`,
+                );
+              }
+              if (world.turns.length !== 4) {
+                problems.push(`It ran ${world.turns.length} agent turns, not 4.`);
+              }
+              return problems;
+            }),
+          ),
       },
     ],
   },
