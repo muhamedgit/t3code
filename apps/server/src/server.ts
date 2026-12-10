@@ -63,6 +63,8 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as BoardCommentService from "./board/BoardCommentService.ts";
 import * as BoardHub from "./board/BoardHub.ts";
+import * as BoardStore from "./board/BoardStore.ts";
+import * as BoardThreadLinkPruner from "./board/BoardThreadLinkPruner.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
@@ -936,6 +938,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Tickets stop linking to a thread once it is deleted.
+  BoardThreadLinkPruner.layer.pipe(Layer.provide(BoardStore.layer)),
 ).pipe(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
