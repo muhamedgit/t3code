@@ -22,7 +22,7 @@ const isCritic = (turn: AgentTurnInput) =>
   JSON.stringify(turn.outputSchema ?? {}).includes('"report"');
 // A title that misses the convention still ends in its round, so the loop under test can finish.
 const roundOf = (turn: AgentTurnInput) =>
-  parseRoundTitle(turn.title)?.round ?? Number(/(d+)s*$/.exec(turn.title)?.[1] ?? 1);
+  parseRoundTitle(turn.title)?.round ?? Number(/(\d+)\s*$/.exec(turn.title)?.[1] ?? 1);
 const proposal = (turn: AgentTurnInput) => ({
   output: { proposal: `proposal for round ${roundOf(turn)}` },
 });

@@ -54,6 +54,7 @@ it("a loop whose thread titles miss the round convention fails the critic-loop c
   expect(problems).toContain(
     'converges in round 2: The critic thread is titled "Critic: 1", not "Critic · round <n>".',
   );
+  expect(problems.filter((problem) => problem.includes("did not complete"))).toEqual([]);
 });
 
 it("a loop that reuses a journal key fails the critic-loop case", async () => {
