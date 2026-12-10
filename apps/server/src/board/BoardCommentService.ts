@@ -197,15 +197,28 @@ const make = Effect.gen(function* () {
       comment.consensus === null
         ? null
         : yield* encodeConsensus(comment.consensus).pipe(mapError("addComment"));
-    yield* sql`
-      INSERT INTO board_ticket_comments (
-        comment_id, ticket_id, author_kind, author_label, body, consensus_json, created_at
+    // A structured verdict also becomes the ticket's current consensus; both land or neither does.
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+            INSERT INTO board_ticket_comments (
+              comment_id, ticket_id, author_kind, author_label, body, consensus_json, created_at
+            )
+            VALUES (
+              ${comment.id}, ${comment.ticketId}, ${comment.authorKind}, ${comment.authorLabel},
+              ${comment.body}, ${consensusJson}, ${comment.createdAt}
+            )
+          `;
+          if (consensusJson !== null) {
+            yield* sql`
+              UPDATE scrum_tickets SET consensus_json = ${consensusJson}
+              WHERE ticket_id = ${comment.ticketId}
+            `;
+          }
+        }),
       )
-      VALUES (
-        ${comment.id}, ${comment.ticketId}, ${comment.authorKind}, ${comment.authorLabel},
-        ${comment.body}, ${consensusJson}, ${comment.createdAt}
-      )
-    `.pipe(mapError("addComment"));
+      .pipe(mapError("addComment"));
     return comment;
   });
 

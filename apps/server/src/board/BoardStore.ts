@@ -6,6 +6,7 @@ import {
   Sprint,
   SprintId,
   Ticket,
+  TicketCommentConsensus,
   TicketId,
   TicketLabel,
   TicketLinks,
@@ -47,11 +48,22 @@ export type TicketRow = typeof TicketRow.Type;
 
 const BoardDbRow = Schema.Struct({ ...BoardRow.fields });
 const SprintDbRow = Schema.Struct({ ...SprintRow.fields });
-const TicketDbRow = Schema.Struct({
+// consensus_json is not part of a write: only a structured comment or an explicit clear changes it,
+// so a move or edit that read the ticket earlier cannot overwrite a verdict that landed since.
+const TicketWriteRow = Schema.Struct({
   ...TicketRow.fields,
   labels: Schema.fromJsonString(Schema.Array(TicketLabel)),
   links: Schema.fromJsonString(TicketLinks),
 });
+const TicketDbRow = Schema.Struct({
+  ...TicketWriteRow.fields,
+  consensus: Schema.NullOr(Schema.fromJsonString(TicketCommentConsensus)),
+});
+
+function toTicketRow(row: typeof TicketDbRow.Type): TicketRow {
+  const { consensus, ...ticket } = row;
+  return consensus === null ? ticket : { ...ticket, consensus };
+}
 
 function toBoard(row: BoardRow): Board {
   const { deletedAt, ...board } = row;
@@ -91,12 +103,14 @@ export class BoardStore extends Context.Service<
       boardId: BoardId,
       options?: { readonly includeArchived?: boolean },
     ) => Effect.Effect<ReadonlyArray<TicketRow>, BoardStoreError>;
+    /** Writes every field but the consensus state, which only `clearTicketConsensus` changes here. */
     readonly upsertTicket: (row: TicketRow) => Effect.Effect<void, BoardStoreError>;
     /** Every ticket on the board, archived ones too, that links this thread. */
     readonly listTicketIdsLinkingThread: (
       boardId: BoardId,
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<TicketId>, BoardStoreError>;
+    readonly clearTicketConsensus: (ticketId: TicketId) => Effect.Effect<void, BoardStoreError>;
     /** Which of these threads still exist, and whether each is archived. Missing ids are purged. */
     readonly listThreadStates: (
       threadIds: ReadonlyArray<ThreadId>,
@@ -114,7 +128,7 @@ export type ThreadStateRow = typeof ThreadStateRow.Type;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const encodeTicket = Schema.encodeEffect(TicketDbRow);
+  const encodeTicket = Schema.encodeEffect(TicketWriteRow);
 
   const mapError =
     (operation: string) =>
@@ -263,7 +277,8 @@ const make = Effect.gen(function* () {
         links_json AS "links",
         created_at AS "createdAt",
         updated_at AS "updatedAt",
-        archived_at AS "archivedAt"
+        archived_at AS "archivedAt",
+        consensus_json AS "consensus"
       FROM scrum_tickets
       WHERE ${sql.and([
         ...(request.includeArchived ? [] : [sql`archived_at IS NULL`]),
@@ -308,13 +323,14 @@ const make = Effect.gen(function* () {
   const getTicket = (ticketId: TicketId) =>
     selectTickets({ ticketId, includeArchived: true }).pipe(
       NodeSqliteClient.readOnly,
-      Effect.map((rows) => Option.fromUndefinedOr(rows[0])),
+      Effect.map((rows) => Option.fromUndefinedOr(rows[0]).pipe(Option.map(toTicketRow))),
       mapError("getTicket"),
     );
 
   const listTickets = (boardId: BoardId, options?: { readonly includeArchived?: boolean }) =>
     selectTickets({ boardId, includeArchived: options?.includeArchived === true }).pipe(
       NodeSqliteClient.readOnly,
+      Effect.map((rows) => rows.map(toTicketRow)),
       mapError("listTickets"),
     );
 
@@ -373,6 +389,13 @@ const make = Effect.gen(function* () {
     listTickets,
     upsertTicket: Effect.fn("BoardStore.upsertTicket")(function* (row: TicketRow) {
       yield* upsertTicketRow(row);
+    }),
+    clearTicketConsensus: Effect.fn("BoardStore.clearTicketConsensus")(function* (
+      ticketId: TicketId,
+    ) {
+      yield* sql`UPDATE scrum_tickets SET consensus_json = NULL WHERE ticket_id = ${ticketId}`.pipe(
+        mapError("clearTicketConsensus"),
+      );
     }),
   });
 });

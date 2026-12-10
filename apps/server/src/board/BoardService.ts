@@ -210,6 +210,10 @@ export class BoardService extends Context.Service<
     readonly projectOf: (
       boardId: BoardId,
     ) => Effect.Effect<Option.Option<ProjectId>, BoardServiceError>;
+    /** The project whose board holds this ticket, archived or not. */
+    readonly projectOfTicket: (
+      ticketId: TicketId,
+    ) => Effect.Effect<Option.Option<ProjectId>, BoardServiceError>;
     readonly createTicket: (input: TicketCreateInput) => Effect.Effect<Ticket, BoardServiceError>;
     readonly updateTicket: (input: TicketUpdateInput) => Effect.Effect<Ticket, BoardServiceError>;
     readonly moveTicket: (input: TicketMoveInput) => Effect.Effect<Ticket, BoardServiceError>;
@@ -292,6 +296,16 @@ const make = Effect.gen(function* () {
   const projectOf = (boardId: BoardId) =>
     store.getBoard(boardId).pipe(Effect.map(Option.map((row) => row.projectId)));
 
+  const projectOfTicket = (ticketId: TicketId) =>
+    store.getTicket(ticketId).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.succeed(Option.none<ProjectId>()),
+          onSome: (ticket) => projectOf(ticket.boardId),
+        }),
+      ),
+    );
+
   const ensureBoard = Effect.fn("BoardService.ensureBoard")(function* (input: BoardEnsureInput) {
     const existing = yield* store.getBoardByProject(input.projectId);
     if (Option.isSome(existing)) return store.toBoard(existing.value);
@@ -362,8 +376,11 @@ const make = Effect.gen(function* () {
   const updateTicket = Effect.fn("BoardService.updateTicket")(function* (input: TicketUpdateInput) {
     const current = yield* requireTicket(input.ticketId);
     const now = yield* nowIso;
+    const { consensus: currentConsensus, ...kept } = current;
+    const clearsConsensus = input.consensus === null;
     const next: TicketRow = {
-      ...current,
+      ...kept,
+      ...(clearsConsensus || currentConsensus === undefined ? {} : { consensus: currentConsensus }),
       ...(input.title === undefined ? {} : { title: input.title }),
       ...(input.description === undefined ? {} : { description: input.description }),
       ...(input.priority === undefined ? {} : { priority: input.priority }),
@@ -371,6 +388,7 @@ const make = Effect.gen(function* () {
       updatedAt: now,
     };
     yield* store.upsertTicket(next);
+    if (clearsConsensus) yield* store.clearTicketConsensus(next.id);
     yield* touchBoard(current.boardId, now);
     return next;
   });
@@ -615,6 +633,7 @@ const make = Effect.gen(function* () {
     getState,
     getStateByProject,
     projectOf,
+    projectOfTicket,
     createTicket,
     updateTicket,
     moveTicket,

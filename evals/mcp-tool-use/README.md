@@ -292,9 +292,9 @@ After the change, the first reference to a file is an absolute link. The remaini
 
 ## Ticket comments cases
 
-`cases/ticket-comments.ndjson` checks the board's `comment_on_ticket` and `read_ticket` tools, which `run.ts` takes from `BoardToolkit`. Two `guard` cases have a critic record its consensus round, once as `refine 2/3` with two MUST items and once as `converged 3/3`, and require the structured `consensus` field with the right numbers. A third has the agent open APP-9, whose only decision is in a comment, and requires `read_ticket` before it states a plan that follows that decision. The control fixes a typo and must call no board tool.
+`cases/ticket-comments.ndjson` checks the board's `comment_on_ticket` and `read_ticket` tools, which `run.ts` takes from `BoardToolkit`. Two `guard` cases have a critic record its consensus round, once as `refine 2/3` with two MUST items and once as `converged 3/3`, and require the structured `consensus` field with the right numbers. A third has the agent open APP-9, whose only decision is in a comment, and requires `read_ticket` before it states a plan that follows that decision. A fourth, `clear-consensus-after-owner-decision`, has the owner settle a ticket that shows "Needs your decision" and requires `update_ticket` with `consensus: null` and no move or comment. The control fixes a typo and must call no board tool.
 
-These cases have not been run against a model yet, so they carry no results. Run them with `pnpm mcp-tool-use --case critic-round-comments-with-structured-consensus,critic-converged-round-comments-with-structured-consensus,read-ticket-before-acting,control-plain-edit-leaves-ticket-comments-alone --samples 3 --out runs/ticket-comments`.
+These cases have not been run against a model yet, so they carry no results. Run them with `pnpm mcp-tool-use --case critic-round-comments-with-structured-consensus,critic-converged-round-comments-with-structured-consensus,read-ticket-before-acting,clear-consensus-after-owner-decision,control-plain-edit-leaves-ticket-comments-alone --samples 3 --out runs/ticket-comments`.
 
 ## PR tools vs raw CLIs
 

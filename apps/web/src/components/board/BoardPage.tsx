@@ -69,6 +69,7 @@ import {
 import type { BoardSearch } from "./boardSearch.logic";
 import { CompleteSprintDialog, SprintDialog, TicketDialog, type TicketDraft } from "./TicketDialog";
 import { BlockedBadge, TicketBlockers } from "./TicketBlockers";
+import { TicketConsensus, TicketConsensusBadges } from "./TicketConsensus";
 import { TicketThreadLinks } from "./TicketThreadLinks";
 
 const DRAG_TYPE = "application/x-sentineldev-ticket";
@@ -557,6 +558,7 @@ function BoardView({
           onSubmit={(draft) => submitEdit(openTicket, draft)}
           onClose={() => updateSearch({ ticket: undefined })}
         >
+          <TicketConsensus environmentId={environmentId} ticket={openTicket} />
           <TicketBlockers
             environmentId={environmentId}
             state={state}
@@ -669,6 +671,7 @@ function TicketCard({
       <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
         <span className="font-mono">{ticket.key}</span>
         <BlockedBadge state={state} ticket={ticket} />
+        <TicketConsensusBadges ticket={ticket} />
         {ticket.priority === "none" ? null : (
           <span className={cn("flex items-center gap-0.5", priority.toneClassName)}>
             <priority.Icon aria-hidden className="size-3" />

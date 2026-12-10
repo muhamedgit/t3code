@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import Migration001 from "./ForkMigrations/001_ScrumBoards.ts";
 import Migration002 from "./ForkMigrations/002_ScrumTicketSprintRepair.ts";
 import Migration003 from "./ForkMigrations/003_BoardTicketComments.ts";
+import Migration004 from "./ForkMigrations/004_ScrumTicketConsensus.ts";
 
 // Fork migrations keep their own ledger so they never compete with upstream's ids.
 const FORK_MIGRATIONS_TABLE = "sentinel_sql_migrations";
@@ -13,6 +14,7 @@ const forkMigrationEntries = [
   [1, "ScrumBoards", Migration001],
   [2, "ScrumTicketSprintRepair", Migration002],
   [3, "BoardTicketComments", Migration003],
+  [4, "ScrumTicketConsensus", Migration004],
 ] as const;
 
 export const forkMigrationManifest = forkMigrationEntries.map(([id, name]) => [id, name] as const);
