@@ -52,6 +52,7 @@ import {
   Globe2,
   MessagesSquare,
   Plus,
+  RepeatIcon,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
@@ -618,6 +619,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "rounds":
+      return resolve(msg("Rounds", { $context: "right panel tab: consensus loop rounds" }));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -719,6 +722,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "rounds":
+      return <RepeatIcon className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":

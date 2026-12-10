@@ -13036,5 +13036,30 @@
   "86ad26bf17f4381d": "Añadir un bloqueo",
   "8f1ed97ede905a53": "Bloqueado",
   "5a6f70a62a4cd1c6": "Bloqueado por",
-  "ba90769024d0a68b": "Terminado"
+  "ba90769024d0a68b": "Terminado",
+  "124c527ccc504f46": "Mostrar rondas de consenso",
+  "96a40cfc67db67b0": "Rondas",
+  "9a9b6a9edad2d71c": "MUST",
+  "9bd45be6450353c6": "NICE",
+  "46bbcd29dfdb22e3": "Convergió",
+  "d34d1aca68847c45": "Refinar",
+  "6410dd6c57300ef4": "{count} MUST",
+  "c38c04621b3eec88": "Abrir transcripción",
+  "814df09cc1141727": "Nota para la siguiente ronda",
+  "c6122c0a84ad001e": "Necesita tu decisión",
+  "5368ec92dbc4066a": "Borrar nota",
+  "a891d04595671afb": "Ronda {round}",
+  "e1f9199202ddad83": "Otros delegados",
+  "97c0eee22f4b9a21": "Este hilo no tiene rondas de consenso.",
+  "83570a9ff6d6afa8": [
+    "Ronda ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "7e29f1a82f2adcbf": "Otros delegados",
+  "5b0049ba4c8889b8": "Ver rondas",
+  "da5221f20be7964d": "Ver rondas de consenso"
 }

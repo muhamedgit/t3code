@@ -195,6 +195,10 @@
       "types": "./src/String.ts",
       "import": "./src/String.ts"
     },
+    "./consensus": {
+      "types": "./src/consensus.ts",
+      "import": "./src/consensus.ts"
+    },
     "./projectScripts": {
       "types": "./src/projectScripts.ts",
       "import": "./src/projectScripts.ts"

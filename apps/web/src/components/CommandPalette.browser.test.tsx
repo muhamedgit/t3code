@@ -1,5 +1,10 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type OrchestrationV2Subagent,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -17,6 +22,7 @@ const entities = vi.hoisted(() => ({
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
   delegatedUnderParent: new Set<string>() as ReadonlySet<string>,
+  subagents: [] as ReadonlyArray<OrchestrationV2Subagent>,
   handleNewThread: vi.fn(async () => undefined),
 }));
 vi.mock("../state/server", async (original) => {
@@ -49,6 +55,8 @@ vi.mock("../state/entities", async (original) => ({
   useProjects: () => entities.projects,
   useVisibleThreadShells: () => entities.threads,
   useDelegatedUnderParent: () => entities.delegatedUnderParent,
+  useQuietThreadProjection: (ref: unknown) =>
+    ref === null ? null : { projection: { subagents: entities.subagents } },
 }));
 
 function setup(state: Partial<typeof entities> = {}) {
@@ -60,6 +68,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
   entities.delegatedUnderParent = state.delegatedUnderParent ?? new Set();
+  entities.subagents = state.subagents ?? [];
   entities.handleNewThread.mockClear();
 }
 
@@ -128,6 +137,29 @@ describe("CommandPalette open intents", () => {
       { environmentId, threadId, title: "Drag this thread" },
     ]);
     expect(screen.router?.state.location.pathname).toBe(pathname);
+  });
+
+  it("offers Show consensus rounds only for a thread with round children", async () => {
+    const activeThread = makeThreadFixture({ id: ThreadId.make("loop-parent"), title: "Loop" });
+    const subagent = (title: string) =>
+      ({
+        id: title,
+        title,
+        result: null,
+        childThreadId: `${title}-thread`,
+      }) as unknown as OrchestrationV2Subagent;
+    setup({ activeThread, threads: [activeThread], subagents: [subagent("Critic · round 1")] });
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "consensus" });
+    await expect.element(page.getByRole("option", { name: /Show consensus rounds/ })).toBeVisible();
+    await screen.unmount();
+
+    setup({ activeThread, threads: [activeThread], subagents: [subagent("Fix the build")] });
+    await using _plain = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "consensus" });
+    await expect
+      .element(page.getByRole("option", { name: /Show consensus rounds/ }))
+      .not.toBeInTheDocument();
   });
 
   it("opens New thread in... with focus in the search input, not the Back button", async () => {

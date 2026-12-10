@@ -594,3 +594,59 @@ it.each([1, 18])("continues scrolling the panel past a list of %i subagents", as
   await userEvent.wheel(list, { delta: { y: 300 } });
   await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
 });
+
+it("offers View rounds only when a delegated child is titled as a round", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const environmentId = EnvironmentId.make("local");
+  const { updatedAt } = projection.thread;
+  const child = (title: string) => ({
+    id: NodeId.make(`agent-${title}`),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(`child-${title}`),
+    nativeTaskRef: null,
+    prompt: "Do the work",
+    title,
+    model: null,
+    status: "running",
+    result: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt,
+  });
+  const panelRef = scopeThreadRef(environmentId, projection.thread.id);
+  const renderPanel = () => (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />
+  );
+
+  state.projection = { ...projection, subagents: [child("Explore the repo")] };
+  {
+    await using screen = await render(renderPanel());
+    await expect.element(screen.getByText("Explore the repo")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "View rounds" }))
+      .not.toBeInTheDocument();
+  }
+
+  state.projection = {
+    ...projection,
+    subagents: [child("Explore the repo"), child("Planner · round 1")],
+  };
+  await using screen = await render(renderPanel());
+  await screen.getByRole("button", { name: "View rounds" }).click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({ isOpen: true, activeSurfaceId: "rounds", surfaces: [{ kind: "rounds" }] });
+});

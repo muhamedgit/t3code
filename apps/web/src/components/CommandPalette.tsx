@@ -80,6 +80,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  RepeatIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -87,6 +88,7 @@ import {
   SquareKanbanIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { hasRoundChildren } from "./chat/roundsView.logic";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -149,6 +151,7 @@ import {
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
   useProjects,
+  useQuietThreadProjection,
   useServerConfigs,
   useVisibleThreadShells,
   waitForProject,
@@ -522,6 +525,9 @@ function OpenCommandPaletteDialog(props: {
         ? scopeThreadRef(activeThread.environmentId, activeThread.id)
         : null;
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
+  const activeThreadSubagents = useQuietThreadProjection(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  )?.projection.subagents;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1543,6 +1549,20 @@ function OpenCommandPaletteDialog(props: {
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "pull-requests");
+      },
+    });
+  }
+
+  if (activeThread !== null && hasRoundChildren(activeThreadSubagents ?? [])) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:show-consensus-rounds",
+      searchTerms: ["consensus", "rounds", "critic", "planner", "verdict", "loop"],
+      title: gt("Show consensus rounds"),
+      icon: <RepeatIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "rounds");
       },
     });
   }
