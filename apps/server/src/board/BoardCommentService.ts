@@ -86,10 +86,13 @@ export class BoardCommentService extends Context.Service<
     readonly addComment: (
       input: AddCommentInput,
     ) => Effect.Effect<TicketComment, BoardCommentServiceError>;
-    /** Soft delete: the row stays, the comment is never listed again. Deleting twice is a no-op. */
+    /**
+     * Soft delete: the row stays, the comment is never listed again. Deleting twice is a no-op.
+     * Returns the ticket the comment was on, so a caller can refresh what shows its count.
+     */
     readonly deleteComment: (
       input: TicketCommentDeleteInput,
-    ) => Effect.Effect<void, BoardCommentServiceError>;
+    ) => Effect.Effect<TicketId, BoardCommentServiceError>;
     /** Newest first. Deleted comments are neither returned nor counted toward the page. */
     readonly listComments: (
       input: TicketCommentListInput,
@@ -225,16 +228,19 @@ const make = Effect.gen(function* () {
   const deleteComment = Effect.fn("BoardCommentService.deleteComment")(function* (
     input: TicketCommentDeleteInput,
   ) {
-    const rows = yield* sql<{ readonly id: string }>`
-      SELECT comment_id AS "id" FROM board_ticket_comments WHERE comment_id = ${input.commentId}
+    const rows = yield* sql<{ readonly ticketId: TicketId }>`
+      SELECT ticket_id AS "ticketId" FROM board_ticket_comments
+      WHERE comment_id = ${input.commentId}
     `.pipe(NodeSqliteClient.readOnly, mapError("deleteComment"));
-    if (rows.length === 0)
+    const found = rows[0];
+    if (found === undefined)
       return yield* new TicketCommentNotFoundError({ commentId: input.commentId });
     const now = yield* nowIso;
     yield* sql`
       UPDATE board_ticket_comments SET deleted_at = ${now}
       WHERE comment_id = ${input.commentId} AND deleted_at IS NULL
     `.pipe(mapError("deleteComment"));
+    return found.ticketId;
   });
 
   const listComments = Effect.fn("BoardCommentService.listComments")(function* (

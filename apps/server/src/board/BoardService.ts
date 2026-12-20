@@ -240,10 +240,15 @@ const make = Effect.gen(function* () {
     const tickets = yield* store.listTickets(boardRow.id, {
       includeArchived: options?.includeArchived === true,
     });
+    const commentCounts = yield* store.countComments(boardRow.id);
     return {
       board: store.toBoard(boardRow),
       sprints: sprints.map(store.toSprint),
-      tickets,
+      // A ticket without comments carries no count, so a quiet board adds no bytes.
+      tickets: tickets.map((ticket) => {
+        const commentCount = commentCounts.get(ticket.id);
+        return commentCount === undefined ? ticket : { ...ticket, commentCount };
+      }),
     } satisfies BoardState;
   });
 

@@ -13079,5 +13079,13 @@
   ],
   "7e29f1a82f2adcbf": "Other delegates",
   "5b0049ba4c8889b8": "View rounds",
-  "da5221f20be7964d": "View consensus rounds"
+  "da5221f20be7964d": "View consensus rounds",
+  "8e5e5db371423fbd": "Delete this comment?\nIt will no longer show on the ticket.",
+  "8a35ad688afc887a": "Delete comment by {author}",
+  "de5b8edfe58a0874": "Comments",
+  "58242fa7ebd8444b": "Load older",
+  "f4b3df4a4d08f181": "Loading comments…",
+  "a315f1af55e1949b": "Comments could not be loaded.",
+  "efad73013cda1e47": "Agent",
+  "eaebc736b10f9e9e": "Comment"
 }

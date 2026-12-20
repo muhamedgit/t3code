@@ -25,6 +25,7 @@ import {
   EllipsisIcon,
   FilterIcon,
   SquareKanbanIcon,
+  MessageCircleIcon,
   MessageSquareIcon,
   PlayIcon,
   PlusIcon,
@@ -70,6 +71,7 @@ import type { BoardSearch } from "./boardSearch.logic";
 import { CompleteSprintDialog, SprintDialog, TicketDialog, type TicketDraft } from "./TicketDialog";
 import { BlockedBadge, TicketBlockers } from "./TicketBlockers";
 import { TicketConsensus, TicketConsensusBadges } from "./TicketConsensus";
+import { TicketComments } from "./TicketComments";
 import { TicketThreadLinks } from "./TicketThreadLinks";
 
 const DRAG_TYPE = "application/x-sentineldev-ticket";
@@ -580,6 +582,7 @@ function BoardView({
               </div>
             </div>
           ) : null}
+          <TicketComments environmentId={environmentId} ticket={openTicket} />
         </TicketDialog>
       ) : null}
       {completingSprint && sprint !== undefined ? (
@@ -645,6 +648,7 @@ function TicketCard({
   readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
   readonly onDragEnd: () => void;
 }) {
+  const gt = useGT();
   const resolve = useMessages();
   const priority = TICKET_PRIORITY_PRESENTATION[ticket.priority];
   return (
@@ -684,6 +688,17 @@ function TicketCard({
             {threadCount}
           </span>
         ) : null}
+        {ticket.commentCount === undefined ? null : (
+          <span className="flex items-center gap-0.5">
+            <MessageCircleIcon aria-hidden className="size-3" />
+            <span aria-hidden>{ticket.commentCount}</span>
+            <span className="sr-only">
+              {gt("{count, plural, one {{count} comment} other {{count} comments}}", {
+                count: ticket.commentCount,
+              })}
+            </span>
+          </span>
+        )}
         {ticket.links.pullRequests.length > 0 ? (
           <span className="flex items-center gap-0.5">
             <PullRequestGlyph.pullRequest aria-hidden className="size-3" />

@@ -110,6 +110,11 @@ export const Ticket = Schema.Struct({
    * older rows and clients that predate it decode unchanged.
    */
   consensus: Schema.optional(TicketCommentConsensus),
+  /**
+   * Comments not deleted. Only sent on board state, and left out when there are none, so older
+   * clients decode it unchanged and a board nobody comments on costs no bytes.
+   */
+  commentCount: Schema.optional(PositiveInt),
 });
 export type Ticket = typeof Ticket.Type;
 
