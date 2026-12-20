@@ -177,10 +177,8 @@ const make = Effect.gen(function* () {
               authorLabel,
               ...(consensus === undefined ? {} : { consensus }),
             });
-            // A verdict changes the ticket card, so republish; the comment is already saved.
-            if (comment.consensus !== null) {
-              yield* hub.ticketChanged(comment.ticketId).pipe(Effect.ignore);
-            }
+            // Open boards show a card's comment count and verdict; the comment is already saved.
+            yield* hub.ticketChanged(comment.ticketId).pipe(Effect.ignore);
             return comment;
           }).pipe(Effect.mapError(BoardCommentService.toBoardCommentRpcError));
         }),

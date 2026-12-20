@@ -3,6 +3,8 @@ import {
   type Sprint,
   type SprintId,
   type Ticket,
+  type TicketComment,
+  type TicketCommentPage,
   type TicketPriority,
   type TicketStatus,
   WS_METHODS,
@@ -58,6 +60,17 @@ export function createBoardEnvironmentAtoms<R, E>(
       idleTtlMs: THREAD_STATES_IDLE_TTL_MS,
       staleTimeMs: 0,
     }),
+    addComment: command("add-comment", WS_METHODS.boardAddComment),
+    deleteComment: command("delete-comment", WS_METHODS.boardDeleteComment),
+    /**
+     * A page of a ticket's comments, read when its dialog opens and after the dialog's own add or
+     * delete; nothing subscribes. A command rather than a query so each call is a fresh read.
+     */
+    listComments: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:board:list-comments",
+      tag: WS_METHODS.boardListComments,
+      scheduler,
+    }),
     createSprint: command("create-sprint", WS_METHODS.boardSprintCreate),
     updateSprint: command("update-sprint", WS_METHODS.boardSprintUpdate),
   };
@@ -69,6 +82,8 @@ type BoardCommandTag =
   | typeof WS_METHODS.boardTicketMove
   | typeof WS_METHODS.boardTicketLink
   | typeof WS_METHODS.boardTicketArchive
+  | typeof WS_METHODS.boardAddComment
+  | typeof WS_METHODS.boardDeleteComment
   | typeof WS_METHODS.boardSprintCreate
   | typeof WS_METHODS.boardSprintUpdate;
 
@@ -232,4 +247,78 @@ export function ticketNeedsDecision(ticket: Ticket): boolean {
   return (
     consensus !== undefined && consensus.verdict === "refine" && consensus.round >= consensus.of
   );
+}
+
+/** The comments a ticket dialog holds, oldest first, and where the next older page starts. */
+export interface TicketCommentsView {
+  readonly comments: ReadonlyArray<TicketComment>;
+  /** Null once every older comment is held. */
+  readonly nextCursor: string | null;
+  /** Whether "Load older" has run, so a refresh of the newest page keeps its cursor. */
+  readonly olderLoaded: boolean;
+}
+
+const byAge = (a: TicketComment, b: TicketComment) =>
+  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+function unionComments(
+  held: ReadonlyArray<TicketComment>,
+  page: ReadonlyArray<TicketComment>,
+): ReadonlyArray<TicketComment> {
+  const byId = new Map(held.map((comment) => [comment.id, comment]));
+  for (const comment of page) byId.set(comment.id, comment);
+  return [...byId.values()].sort(byAge);
+}
+
+/** The newest page, as the dialog first reads it. Pages arrive newest first. */
+export function ticketCommentsFromPage(page: TicketCommentPage): TicketCommentsView {
+  return {
+    comments: unionComments([], page.comments),
+    nextCursor: page.nextCursor,
+    olderLoaded: false,
+  };
+}
+
+/** Lays an older page in front of the comments held. */
+export function ticketCommentsWithOlderPage(
+  view: TicketCommentsView,
+  page: TicketCommentPage,
+): TicketCommentsView {
+  return {
+    comments: unionComments(view.comments, page.comments),
+    nextCursor: page.nextCursor,
+    olderLoaded: true,
+  };
+}
+
+/**
+ * Folds a fresh read of the newest page into what is held, so a comment added or removed does not
+ * throw away pages the user already loaded. Comments removed elsewhere stay until the dialog
+ * reopens: nothing subscribes to them.
+ */
+export function ticketCommentsWithNewestPage(
+  view: TicketCommentsView,
+  page: TicketCommentPage,
+): TicketCommentsView {
+  const everyOlderHeld = view.nextCursor === null;
+  return {
+    comments: unionComments(view.comments, page.comments),
+    nextCursor: everyOlderHeld ? null : view.olderLoaded ? view.nextCursor : page.nextCursor,
+    olderLoaded: view.olderLoaded,
+  };
+}
+
+export function ticketCommentsWithout(
+  view: TicketCommentsView,
+  commentId: TicketComment["id"],
+): TicketCommentsView {
+  return { ...view, comments: view.comments.filter((comment) => comment.id !== commentId) };
+}
+
+/**
+ * Whether a comment is the user's own to delete. Clients always write as `user` and the server
+ * keeps no per-person identity, so every `user` comment is the user's; agent comments are not.
+ */
+export function isOwnTicketComment(comment: Pick<TicketComment, "authorKind">): boolean {
+  return comment.authorKind === "user";
 }

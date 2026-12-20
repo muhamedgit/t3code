@@ -3211,6 +3211,7 @@ const boardCommentRpcs = WsRpcGroup.omit(
 it.effect("board.addComment writes the comment as the user, whatever label the caller sends", () =>
   Effect.gen(function* () {
     const added: Array<BoardCommentService.AddCommentInput> = [];
+    const refreshed: Array<TicketId> = [];
     const scopes = [AuthOrchestrationOperateScope];
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
@@ -3223,6 +3224,12 @@ it.effect("board.addComment writes the comment as the user, whatever label the c
       Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(BoardHub.BoardHub)({
+        ticketChanged: (ticketId) =>
+          Effect.sync(() => {
+            refreshed.push(ticketId);
+          }),
+      }),
       Layer.mock(BoardCommentService.BoardCommentService)({
         addComment: (input) =>
           Effect.sync(() => {
@@ -3268,5 +3275,7 @@ it.effect("board.addComment writes the comment as the user, whatever label the c
       { ticketId, body: "Looks right to me", authorKind: "user", authorLabel: "User" },
     ]);
     assert.deepEqual([comment.authorKind, comment.authorLabel], ["user", "User"]);
+    // Open boards show a card's comment count, so the hub is told which ticket changed.
+    assert.deepEqual(refreshed, [ticketId]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

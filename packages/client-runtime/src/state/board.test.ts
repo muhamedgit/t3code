@@ -6,6 +6,8 @@ import {
   type Sprint,
   SprintId,
   type Ticket,
+  type TicketComment,
+  TicketCommentId,
   TicketId,
   TicketKey,
   TicketLabel,
@@ -17,9 +19,14 @@ import {
   boardDropPosition,
   boardLabels,
   boardScopeCounts,
+  isOwnTicketComment,
   resolveBoardScope,
   ticketBlockerCandidates,
   ticketNeedsDecision,
+  ticketCommentsFromPage,
+  ticketCommentsWithNewestPage,
+  ticketCommentsWithOlderPage,
+  ticketCommentsWithout,
   ticketOpenBlockers,
 } from "./board.ts";
 
@@ -177,5 +184,74 @@ describe("ticketNeedsDecision", () => {
     expect(ticketNeedsDecision(withConsensus("refine", 2))).toBe(false);
     expect(ticketNeedsDecision(withConsensus("converged", 3))).toBe(false);
     expect(ticketNeedsDecision(ticket("a"))).toBe(false);
+  });
+});
+
+describe("ticket comments", () => {
+  const comment = (n: number, overrides: Partial<TicketComment> = {}): TicketComment => ({
+    id: TicketCommentId.make(`comment_${String(n).padStart(2, "0")}`),
+    ticketId: TicketId.make("a"),
+    authorKind: "user",
+    authorLabel: "User",
+    body: `Comment ${n}`,
+    consensus: null,
+    createdAt: `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`,
+    ...overrides,
+  });
+  // The server sends a page newest first.
+  const page = (numbers: ReadonlyArray<number>, nextCursor: string | null) => ({
+    comments: numbers.map((n) => comment(n)),
+    nextCursor,
+  });
+  const bodies = (view: { readonly comments: ReadonlyArray<TicketComment> }) =>
+    view.comments.map((c) => c.body);
+
+  it("shows a page oldest first", () => {
+    const view = ticketCommentsFromPage(page([3, 2, 1], null));
+    expect(bodies(view)).toEqual(["Comment 1", "Comment 2", "Comment 3"]);
+  });
+
+  it("lays an older page in front and moves the cursor back", () => {
+    const first = ticketCommentsFromPage(page([5, 4], "cursor-4"));
+    const view = ticketCommentsWithOlderPage(first, page([3, 2], "cursor-2"));
+    expect(bodies(view)).toEqual(["Comment 2", "Comment 3", "Comment 4", "Comment 5"]);
+    expect(view.nextCursor).toBe("cursor-2");
+  });
+
+  it("keeps loaded older pages and their cursor when the newest page is read again", () => {
+    const loaded = ticketCommentsWithOlderPage(
+      ticketCommentsFromPage(page([5, 4], "cursor-4")),
+      page([3, 2], "cursor-2"),
+    );
+    const view = ticketCommentsWithNewestPage(loaded, page([6, 5], "cursor-5"));
+    expect(bodies(view)).toEqual(["Comment 2", "Comment 3", "Comment 4", "Comment 5", "Comment 6"]);
+    expect(view.nextCursor).toBe("cursor-2");
+  });
+
+  it("follows the newest page's cursor while no older page was loaded", () => {
+    const held = ticketCommentsFromPage(page([5, 4], "cursor-4"));
+    const view = ticketCommentsWithNewestPage(held, page([6, 5], "cursor-5"));
+    expect(view.nextCursor).toBe("cursor-5");
+    // The comment that dropped off the newest page is still held.
+    expect(bodies(view)).toEqual(["Comment 4", "Comment 5", "Comment 6"]);
+  });
+
+  it("stays at the end when every older comment is already held", () => {
+    const held = ticketCommentsFromPage(page([2, 1], null));
+    const view = ticketCommentsWithNewestPage(held, page([3, 2], "cursor-2"));
+    expect(view.nextCursor).toBeNull();
+    expect(bodies(view)).toEqual(["Comment 1", "Comment 2", "Comment 3"]);
+  });
+
+  it("drops a deleted comment even though the held list is merged, not replaced", () => {
+    const held = ticketCommentsFromPage(page([3, 2, 1], null));
+    const removed = ticketCommentsWithout(held, held.comments[1]!.id);
+    const view = ticketCommentsWithNewestPage(removed, page([3, 1], null));
+    expect(bodies(view)).toEqual(["Comment 1", "Comment 3"]);
+  });
+
+  it("calls only the user's comments its own", () => {
+    expect(isOwnTicketComment(comment(1))).toBe(true);
+    expect(isOwnTicketComment(comment(1, { authorKind: "agent" }))).toBe(false);
   });
 });

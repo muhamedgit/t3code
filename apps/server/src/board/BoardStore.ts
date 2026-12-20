@@ -111,6 +111,10 @@ export class BoardStore extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<TicketId>, BoardStoreError>;
     readonly clearTicketConsensus: (ticketId: TicketId) => Effect.Effect<void, BoardStoreError>;
+    /** Live (not deleted) comments per ticket, in one query. Tickets without any are absent. */
+    readonly countComments: (
+      boardId: BoardId,
+    ) => Effect.Effect<ReadonlyMap<TicketId, number>, BoardStoreError>;
     /** Which of these threads still exist, and whether each is archived. Missing ids are purged. */
     readonly listThreadStates: (
       threadIds: ReadonlyArray<ThreadId>,
@@ -370,7 +374,27 @@ const make = Effect.gen(function* () {
       mapError("listTicketIdsLinkingThread"),
     );
 
+  const selectCommentCounts = SqlSchema.findAll({
+    Request: BoardId,
+    Result: Schema.Struct({ ticketId: TicketId, count: Schema.Int }),
+    execute: (boardId) => sql`
+      SELECT comment.ticket_id AS "ticketId", COUNT(*) AS "count"
+      FROM board_ticket_comments AS comment
+      JOIN scrum_tickets AS ticket ON ticket.ticket_id = comment.ticket_id
+      WHERE ticket.board_id = ${boardId} AND comment.deleted_at IS NULL
+      GROUP BY comment.ticket_id
+    `,
+  });
+
+  const countComments = (boardId: BoardId) =>
+    selectCommentCounts(boardId).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((rows) => new Map(rows.map((row) => [row.ticketId, row.count]))),
+      mapError("countComments"),
+    );
+
   return BoardStore.of({
+    countComments,
     listTicketIdsLinkingThread,
     listThreadStates,
     getBoard,

@@ -2074,19 +2074,17 @@ export const layerWsRpc = (
         // Clients write as the user; agents write through /mcp, which sets the agent author.
         [WS_METHODS.boardAddComment]: (input) =>
           boardComments.addComment({ ...input, authorKind: "user", authorLabel: "User" }).pipe(
-            // A verdict changes the ticket card, so the board is republished; a failure here
-            // must not fail a comment that is already saved.
-            Effect.tap((comment) =>
-              comment.consensus === null
-                ? Effect.void
-                : boardHub.ticketChanged(comment.ticketId).pipe(Effect.ignore),
-            ),
+            // Cards show the comment count and verdict, so the board is republished; a failure
+            // here must not fail a comment that is already saved.
+            Effect.tap((comment) => boardHub.ticketChanged(comment.ticketId).pipe(Effect.ignore)),
             Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError),
           ),
         [WS_METHODS.boardDeleteComment]: (input) =>
-          boardComments
-            .deleteComment(input)
-            .pipe(Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError)),
+          boardComments.deleteComment(input).pipe(
+            Effect.tap((ticketId) => boardHub.ticketChanged(ticketId).pipe(Effect.ignore)),
+            Effect.asVoid,
+            Effect.mapError(BoardCommentServiceMod.toBoardCommentRpcError),
+          ),
         [WS_METHODS.boardListComments]: (input) =>
           boardComments
             .listComments(input)
