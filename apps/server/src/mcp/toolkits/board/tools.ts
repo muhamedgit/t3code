@@ -85,6 +85,17 @@ const BoardToolError = Schema.Union([
   BoardRpcError,
 ]);
 
+/** A ticket as an agent reads it: the board's own shape plus a summary of what to weigh before picking it. */
+const PresentedTicket = Schema.Struct({
+  ...Ticket.fields,
+  summary: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Lines: Blocked by (unresolved blockers), the comment count, and the consensus round. Absent when there are none.",
+    }),
+  ),
+});
+
 const ReadBoardTool = Tool.make("read_board", {
   description:
     "Read a project's scrum board: its sprints and open tickets with status, priority, labels and links. Creates the board if the project has none.",
@@ -94,7 +105,7 @@ const ReadBoardTool = Tool.make("read_board", {
       Schema.Boolean.annotate({ description: "Also list archived tickets. Defaults to false." }),
     ),
   }),
-  success: BoardState,
+  success: Schema.Struct({ ...BoardState.fields, tickets: Schema.Array(PresentedTicket) }),
   failure: BoardToolError,
   dependencies,
 })
@@ -230,7 +241,7 @@ const ReadTicketTool = Tool.make("read_ticket", {
     cursor: TicketCommentListInput.fields.cursor,
     limit: TicketCommentListInput.fields.limit,
   }),
-  success: Schema.Struct({ ticket: Ticket, ...TicketCommentPage.fields }),
+  success: Schema.Struct({ ticket: PresentedTicket, ...TicketCommentPage.fields }),
   failure: BoardToolError,
   dependencies,
 })

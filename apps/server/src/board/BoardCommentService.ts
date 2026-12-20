@@ -55,6 +55,13 @@ export class TicketKeyNotFoundError extends Schema.TaggedError<TicketKeyNotFound
   }
 }
 
+export interface TicketContext {
+  readonly ticket: Ticket;
+  /** Every ticket named in `ticket.links.blockedBy`, archived ones included. */
+  readonly blockers: ReadonlyArray<Ticket>;
+  readonly commentCount: number;
+}
+
 export type BoardCommentServiceError =
   | BoardStoreMod.BoardStoreError
   | TicketNotFoundError
@@ -102,6 +109,11 @@ export class BoardCommentService extends Context.Service<
       readonly projectId: ProjectId;
       readonly ticketKey: string;
     }) => Effect.Effect<Ticket, BoardCommentServiceError>;
+    /** A ticket by key with what presenting it needs: its blockers and its live comment count. */
+    readonly findTicketContext: (input: {
+      readonly projectId: ProjectId;
+      readonly ticketKey: string;
+    }) => Effect.Effect<TicketContext, BoardCommentServiceError>;
   }
 >()("t3/board/BoardCommentService") {}
 
@@ -266,7 +278,7 @@ const make = Effect.gen(function* () {
     } satisfies TicketCommentPage;
   });
 
-  const findTicketByKey = Effect.fn("BoardCommentService.findTicketByKey")(function* (input: {
+  const findInBoard = Effect.fn("BoardCommentService.findInBoard")(function* (input: {
     readonly projectId: ProjectId;
     readonly ticketKey: string;
   }) {
@@ -281,10 +293,37 @@ const make = Effect.gen(function* () {
       tickets.find((ticket) => ticket.key.toLowerCase() === wanted);
     if (found === undefined)
       return yield* new TicketKeyNotFoundError({ ticketKey: input.ticketKey });
-    return found;
+    return { boardId: board.value.id, tickets, found };
   });
 
-  return BoardCommentService.of({ addComment, deleteComment, listComments, findTicketByKey });
+  const findTicketByKey = Effect.fn("BoardCommentService.findTicketByKey")(function* (input: {
+    readonly projectId: ProjectId;
+    readonly ticketKey: string;
+  }) {
+    return (yield* findInBoard(input)).found;
+  });
+
+  const findTicketContext = Effect.fn("BoardCommentService.findTicketContext")(function* (input: {
+    readonly projectId: ProjectId;
+    readonly ticketKey: string;
+  }) {
+    const { boardId, tickets, found } = yield* findInBoard(input);
+    const blockerIds = new Set(found.links.blockedBy ?? []);
+    const counts = yield* store.countComments(boardId);
+    return {
+      ticket: found,
+      blockers: tickets.filter((ticket) => blockerIds.has(ticket.id)),
+      commentCount: counts.get(found.id) ?? 0,
+    } satisfies TicketContext;
+  });
+
+  return BoardCommentService.of({
+    addComment,
+    deleteComment,
+    listComments,
+    findTicketByKey,
+    findTicketContext,
+  });
 });
 
 export const layer = Layer.effect(BoardCommentService, make).pipe(
