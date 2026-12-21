@@ -12,6 +12,7 @@ import {
   projectChangeRequestUrl,
   resolveChangeRequestLinkTarget,
   resolvePullRequestPreviewTarget,
+  threadPullRequestKeyUrl,
 } from "./changeRequestLinks.ts";
 
 describe("findProjectForChangeRequest", () => {
@@ -229,5 +230,32 @@ describe("projectChangeRequestUrl", () => {
     expect(projectChangeRequestUrl(identity("unknown"), "acme/repository", 1)).toBeNull();
     const { provider: _provider, ...withoutProvider } = identity("github");
     expect(projectChangeRequestUrl(withoutProvider, "acme/repository", 1)).toBeNull();
+  });
+});
+
+describe("threadPullRequestKeyUrl", () => {
+  const gitlab: RepositoryIdentity = {
+    canonicalKey: "git.acme.dev/acme/app",
+    provider: SourceControlProviderKind.make("gitlab"),
+    locator: { source: "git-remote", remoteName: "origin", remoteUrl: "git@git.acme.dev:acme/app" },
+  };
+
+  it("lets a public forge host choose its own URL shape, with or without a project", () => {
+    const key = (host: string) => ({ host, repository: "acme/app", number: 7 });
+    expect(threadPullRequestKeyUrl(key("github.com"), null)).toBe(
+      "https://github.com/acme/app/pull/7",
+    );
+    expect(threadPullRequestKeyUrl(key("GitLab.com"), null)).toBe(
+      "https://gitlab.com/acme/app/-/merge_requests/7",
+    );
+  });
+
+  it("resolves a self-hosted key only through the project on that host", () => {
+    const key = { host: "git.acme.dev", repository: "acme/app", number: 3 };
+    expect(threadPullRequestKeyUrl(key, gitlab)).toBe(
+      "https://git.acme.dev/acme/app/-/merge_requests/3",
+    );
+    expect(threadPullRequestKeyUrl({ ...key, host: "git.other.dev" }, gitlab)).toBeNull();
+    expect(threadPullRequestKeyUrl(key, null)).toBeNull();
   });
 });

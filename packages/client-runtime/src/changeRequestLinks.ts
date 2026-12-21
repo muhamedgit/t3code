@@ -3,6 +3,7 @@ import type {
   ProjectId,
   PullRequestRef,
   RepositoryIdentity,
+  ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import type { ChangeRequestLink } from "@t3tools/source-control-core/shared/definition";
 
@@ -149,6 +150,24 @@ export function projectChangeRequestUrl(
     remoteUrl: identity.locator.remoteUrl.trim(),
     ...(ownRepository && identity.webUrl !== undefined ? { webUrl: identity.webUrl } : {}),
   });
+}
+
+/**
+ * The browser URL of a pull request known only by its key. A public forge host says its own URL
+ * shape; any other host is the project's own forge, and only when the key names that host.
+ */
+export function threadPullRequestKeyUrl(
+  key: ThreadPullRequestKey,
+  identity: RepositoryIdentity | null | undefined,
+): string | null {
+  const host = key.host.trim().toLowerCase();
+  const publicDefinition = sourceControlClients.findByPublicHost(host);
+  if (publicDefinition !== undefined) {
+    return publicDefinition.changeRequestUrl({ ...key, host });
+  }
+  if (identity?.provider === undefined) return null;
+  if (sourceControlClients.changeRequestHost(identity, identity.provider) !== host) return null;
+  return projectChangeRequestUrl(identity, key.repository, key.number);
 }
 
 export function projectCommitUrl(

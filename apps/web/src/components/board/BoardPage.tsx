@@ -72,6 +72,7 @@ import { CompleteSprintDialog, SprintDialog, TicketDialog, type TicketDraft } fr
 import { BlockedBadge, TicketBlockers } from "./TicketBlockers";
 import { TicketConsensus, TicketConsensusBadges } from "./TicketConsensus";
 import { TicketComments } from "./TicketComments";
+import { TicketPullRequestLinks } from "./TicketPullRequestLinks";
 import { TicketThreadLinks } from "./TicketThreadLinks";
 
 const DRAG_TYPE = "application/x-sentineldev-ticket";
@@ -574,11 +575,11 @@ function BoardView({
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <TicketThreadLinks environmentId={environmentId} ticket={openTicket} />
-                {openTicket.links.pullRequests.map((pr) => (
-                  <Badge key={`${pr.host}/${pr.repository}#${pr.number}`} variant="outline">
-                    {pr.repository}#{pr.number}
-                  </Badge>
-                ))}
+                <TicketPullRequestLinks
+                  environmentId={environmentId}
+                  state={state}
+                  ticket={openTicket}
+                />
               </div>
             </div>
           ) : null}
