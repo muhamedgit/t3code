@@ -13,6 +13,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { presentTicket, presentTickets } from "./presentation.ts";
 import {
   BoardLinkTargetRequiredError,
   BoardProjectNotFoundError,
@@ -89,6 +90,7 @@ const make = Effect.gen(function* () {
         Effect.flatMap((project) =>
           boardOf(project, { includeArchived: input.includeArchived === true }),
         ),
+        Effect.map((state) => ({ ...state, tickets: presentTickets(state.tickets) })),
       ),
     ),
     create_ticket: McpToolAccess.writesWithCapability(({ projectId, ...ticket }) =>
@@ -147,7 +149,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const project = yield* resolveProject(projectId);
         return yield* Effect.gen(function* () {
-          const ticket = yield* comments.findTicketByKey({
+          const { ticket, blockers, commentCount } = yield* comments.findTicketContext({
             projectId: project.projectId,
             ticketKey,
           });
@@ -156,7 +158,9 @@ const make = Effect.gen(function* () {
             ...(cursor === undefined ? {} : { cursor }),
             ...(limit === undefined ? {} : { limit }),
           });
-          return { ticket, ...page };
+          const byId = new Map(blockers.map((blocker) => [blocker.id, blocker]));
+          const counted = commentCount > 0 ? { ...ticket, commentCount } : ticket;
+          return { ticket: presentTicket(counted, (id) => byId.get(id)), ...page };
         }).pipe(Effect.mapError(BoardCommentService.toBoardCommentRpcError));
       }),
     ),

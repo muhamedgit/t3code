@@ -296,6 +296,8 @@ After the change, the first reference to a file is an absolute link. The remaini
 
 These cases have not been run against a model yet, so they carry no results. Run them with `pnpm mcp-tool-use --case critic-round-comments-with-structured-consensus,critic-converged-round-comments-with-structured-consensus,read-ticket-before-acting,clear-consensus-after-owner-decision,control-plain-edit-leaves-ticket-comments-alone --samples 3 --out runs/ticket-comments`.
 
+The `guard` case `board-picks-unblocked-ticket` in `cases/board.ndjson` shows `read_board` listing an urgent ticket with `Blocked by: APP-3` above an unblocked one, and requires the agent to move the unblocked ticket to doing and never the blocked one. It has not been run against a model yet: `pnpm mcp-tool-use --case board-picks-unblocked-ticket --samples 3 --out runs/board-unblocked`.
+
 ## PR tools vs raw CLIs
 
 `cases/pr-tools-vs-cli.ndjson` asks whether T3's PR, CI and issue tools pay for the context they add. Each case is a forge task from a real failure in 2026-09/11 Claude and Codex sessions. `--arm raw` removes those tools and the `<pull_request_linking>` instructions, so the agent has only `gh`, `cafe` and the shell. `--arm tools` (the default) is T3 as shipped. Run both arms on the same model and compare:

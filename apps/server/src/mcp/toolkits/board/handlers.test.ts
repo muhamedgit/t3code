@@ -417,3 +417,98 @@ describe("board toolkit ticket comments", () => {
     ),
   );
 });
+
+describe("board toolkit ticket summary", () => {
+  const withBlockers = Effect.fn("withBlockers")(function* (
+    call: Effect.Success<ReturnType<typeof makeHarness>>["call"],
+  ) {
+    const open = yield* call("create_ticket", { title: "Build" });
+    const done = yield* call("create_ticket", { title: "Design" });
+    yield* call("move_ticket", { ticketId: done.id, status: "done" });
+    const archived = yield* call("create_ticket", { title: "Old idea" });
+    yield* call("archive_ticket", { ticketId: archived.id });
+    const deploy = yield* call("create_ticket", { title: "Deploy" });
+    yield* call("link_ticket", {
+      ticketId: deploy.id,
+      addBlockedBy: [open.id, done.id, archived.id],
+    });
+    yield* call("comment_on_ticket", { ticketKey: deploy.key, body: "Waiting on build." });
+    yield* call("comment_on_ticket", {
+      ticketKey: deploy.key,
+      body: "One MUST left.",
+      consensus: { verdict: "refine", round: 2, of: 3, mustCount: 1 },
+    });
+    return { open, deploy };
+  });
+
+  const ALL_THREE = "Blocked by: PRO-1\n2 comments\nround 2/3 · refine · 1 MUST";
+
+  it.effect("read_board shows unresolved blockers, the comment count and the consensus", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const { open, deploy } = yield* withBlockers(call);
+
+        for (const includeArchived of [false, true]) {
+          const { tickets } = yield* call("read_board", { includeArchived });
+          expect(tickets.find((t) => t.id === deploy.id)?.summary).toBe(ALL_THREE);
+          // Tickets with nothing to say carry no summary field, not an empty one.
+          const plain = tickets.find((t) => t.id === open.id)!;
+          expect("summary" in plain).toBe(false);
+        }
+      }),
+    ),
+  );
+
+  it.effect("read_ticket shows the same lines, even when the blocker is archived", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const { open, deploy } = yield* withBlockers(call);
+
+        expect((yield* call("read_ticket", { ticketKey: deploy.key })).ticket.summary).toBe(
+          ALL_THREE,
+        );
+        const plain = (yield* call("read_ticket", { ticketKey: open.key })).ticket;
+        expect("summary" in plain).toBe(false);
+      }),
+    ),
+  );
+
+  it.effect("drops a blocker once it is done, and counts one comment in the singular", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const blocker = yield* call("create_ticket", { title: "Build" });
+        const blocked = yield* call("create_ticket", { title: "Deploy" });
+        yield* call("link_ticket", { ticketId: blocked.id, addBlockedBy: [blocker.id] });
+        yield* call("comment_on_ticket", { ticketKey: blocked.key, body: "Noted." });
+
+        expect((yield* call("read_ticket", { ticketKey: blocked.key })).ticket.summary).toBe(
+          "Blocked by: PRO-1\n1 comment",
+        );
+        yield* call("move_ticket", { ticketId: blocker.id, status: "done" });
+        const board = yield* call("read_board", {});
+        expect(board.tickets.find((t) => t.id === blocked.id)?.summary).toBe("1 comment");
+        expect((yield* call("read_ticket", { ticketKey: blocked.key })).ticket.summary).toBe(
+          "1 comment",
+        );
+      }),
+    ),
+  );
+
+  it.effect("leaves a ticket with nothing to show without any summary", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness();
+        const ticket = yield* call("create_ticket", { title: "Quiet" });
+        const fromBoard = (yield* call("read_board", {})).tickets[0]!;
+        const fromTicket = (yield* call("read_ticket", { ticketKey: ticket.key })).ticket;
+        for (const shown of [fromBoard, fromTicket]) {
+          expect("summary" in shown).toBe(false);
+          expect(JSON.stringify(shown)).not.toMatch(/Blocked by|comment|MUST/);
+        }
+      }),
+    ),
+  );
+});
