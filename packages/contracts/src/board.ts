@@ -111,7 +111,7 @@ export const Ticket = Schema.Struct({
    */
   consensus: Schema.optional(TicketCommentConsensus),
   /**
-   * Comments not deleted. Only sent on board state, and left out when there are none, so older
+   * Comments not deleted. Sent on board state and by read_ticket, and left out when there are none, so older
    * clients decode it unchanged and a board nobody comments on costs no bytes.
    */
   commentCount: Schema.optional(PositiveInt),

@@ -1,6 +1,6 @@
 import type { Ticket, TicketId } from "@t3tools/contracts";
 
-/** What a blocker is judged by. A blocker the lookup cannot find is archived off the board. */
+/** What a blocker is judged by. A blocker the lookup cannot find (archived and not loaded, or deleted) counts as resolved. */
 export type BlockerLookup = (
   id: TicketId,
 ) => Pick<Ticket, "key" | "status" | "archivedAt"> | undefined;
